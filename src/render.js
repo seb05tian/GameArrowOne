@@ -301,20 +301,35 @@ function helm(x, y, ang, s, boss, cracked, face, look) {
   ctx.translate(x, y);
   ctx.rotate(ang);
   ctx.scale(s * (face || 1), s);
-  ctx.fillStyle = boss ? '#2b2b31' : look === 1 ? '#87999b' : look === 3 ? '#b0a496' : '#a2a9b1';
+  ctx.fillStyle = boss
+    ? '#2b2b31'
+    : look === 6
+      ? '#657786'
+      : look === 5
+        ? '#aaa48a'
+        : look === 1
+          ? '#87999b'
+          : look === 3
+            ? '#b0a496'
+            : '#a2a9b1';
   ctx.strokeStyle = boss ? '#000' : '#4f565e';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(look === 2 ? -15 : -11, 12);
+  const wide = look === 2 || look === 6;
+  ctx.moveTo(wide ? -15 : -11, 12);
   ctx.lineTo(-11, -4);
   if (look === 3) {
     ctx.lineTo(0, -21);
+    ctx.lineTo(11, -4);
+  } else if (look === 6) {
+    ctx.lineTo(-8, -15);
+    ctx.lineTo(8, -15);
     ctx.lineTo(11, -4);
   } else {
     ctx.quadraticCurveTo(-11, -13, 0, -13);
     ctx.quadraticCurveTo(11, -13, 11, -4);
   }
-  ctx.lineTo(look === 2 ? 15 : 11, look === 1 ? 4 : 12);
+  ctx.lineTo(wide ? 15 : 11, look === 1 || look === 5 ? 4 : 12);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -330,6 +345,14 @@ function helm(x, y, ang, s, boss, cracked, face, look) {
     ctx.moveTo(-15, 3);
     ctx.lineTo(15, 3);
     ctx.stroke();
+  }
+  if (look === 5) {
+    ctx.fillStyle = '#6c684e';
+    ctx.fillRect(-17, -6, 36, 4);
+  }
+  if (look === 6) {
+    ctx.fillStyle = '#282b34';
+    for (let i = 2; i <= 8; i += 3) ctx.fillRect(i, 3, 1.4, 5);
   }
   ctx.fillStyle = boss ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.35)';
   ctx.fillRect(-8, -9, 3, 16);
@@ -480,7 +503,7 @@ function drawChar(ch) {
   limb(P[2], P[9], P[10]);
   // túnica heráldica
   const sk = 6 * s;
-  const shoulder = (ch.look === 2 ? 9 : ch.look === 3 ? 11 : 7) * s;
+  const shoulder = (ch.look === 6 ? 13 : ch.look === 3 ? 11 : ch.look === 2 ? 9 : 7) * s;
   const tunic = ctx.createLinearGradient(P[1].x + nx * shoulder, P[1].y + ny * shoulder, P[2].x, P[2].y);
   tunic.addColorStop(0, ch.color);
   tunic.addColorStop(0.56, ch.color);
@@ -544,11 +567,12 @@ function drawChar(ch) {
   ctx.stroke();
   if (ch.helmet > 0) helm(P[0].x, P[0].y, ha, s, ch.boss, ch.helmet < ch.helmetMax, f, ch.look);
   else {
-    if (ch.look === 0) {
-      ctx.fillStyle = '#5e432e';
+    if (ch.look === 0 || ch.look === 7) {
+      ctx.fillStyle = ch.look === 7 ? '#7e392b' : '#5e432e';
       ctx.beginPath();
       ctx.ellipse(P[0].x - f * 2 * s, P[0].y - 5 * s, 11 * s, 6 * s, ha, Math.PI, 7);
       ctx.fill();
+      if (ch.look === 7) ctx.fillRect(P[0].x - f * 9 * s - 2 * s, P[0].y - 5 * s, 4 * s, 10 * s);
     }
     ctx.fillStyle = '#231a14';
     if (ch.dead) {

@@ -2,6 +2,7 @@ import { S } from './state.js';
 import { step } from './game.js';
 import { render } from './render.js';
 import { menu } from './ui.js';
+import { syncAudio } from './audio.js';
 
 /* ---------- Bucle ---------- */
 let last = performance.now(),
@@ -28,6 +29,7 @@ function loop(now) {
   }
   if (n >= 5) acc = 0;
   render();
+  syncAudio();
   requestAnimationFrame(loop);
 }
 menu();

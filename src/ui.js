@@ -1,4 +1,4 @@
-import { audio, SFX, toggleMute } from './audio.js';
+import { audio, SFX, toggleMute, updateVolumes } from './audio.js';
 import { CAMPAIGN, DIFFICULTIES, REGIONS, ROUTE, SHOP_COSTS, STAMINA } from './balance.js';
 import { S, up, ammo, AMMO, progress, settings, applyMotion } from './state.js';
 import { saveProgress } from './progress.js';
@@ -229,6 +229,7 @@ function options() {
     const volume = document.getElementById(key);
     volume.addEventListener('input', () => {
       settings[key] = volume.valueAsNumber / 100;
+      updateVolumes();
       saveProgress(progress);
     });
     if (key === 'effects') volume.addEventListener('change', SFX.pickup);

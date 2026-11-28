@@ -35,7 +35,7 @@ src/
   progress.js     estrellas y guardado local
   canvas.js       canvas, contexto y escalado a la ventana
   utils.js        rand, clamp, distancia a segmento
-  audio.js        efectos de sonido sintetizados (Web Audio)
+  audio.js        música en bucle y efectos sintetizados (Web Audio)
   ragdoll.js      muñeco de trapo (Verlet) y colisiones
   combat.js       flechas, impactos, armaduras y cuervos
   field.js        barricadas, aceite y heno

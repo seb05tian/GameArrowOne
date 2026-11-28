@@ -171,7 +171,7 @@ const FOES = [
     s: 1,
     dmg: 1.12,
     kind: 'crossbow',
-    look: 1,
+    look: 5,
   },
   {
     name: 'Escudero de la fortaleza',
@@ -184,7 +184,7 @@ const FOES = [
     s: 1.12,
     dmg: 0.9,
     kind: 'guard',
-    look: 2,
+    look: 6,
   },
   {
     name: 'Alfarero del rey',
@@ -197,7 +197,7 @@ const FOES = [
     s: 1,
     dmg: 1,
     kind: 'potter',
-    look: 0,
+    look: 7,
   },
 ];
 

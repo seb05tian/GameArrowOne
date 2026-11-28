@@ -38,7 +38,9 @@ function shoot(ch, power, type) {
     mk(a);
     mk(a + ARROW.spread);
   } else mk(a);
-  SFX.twang();
+  if (type === 'bolt') SFX.bolt();
+  else if (type === 'pot') SFX.throwPot();
+  else SFX.twang();
   ch.cool = ARROW.cool;
 }
 function stickArrow(ar, ch, bi) {
@@ -158,6 +160,7 @@ function arrowHitChar(ar, ch, h) {
   SFX.thunk();
   if (ar.type === 'fire') {
     ch.burn = FIRE.duration;
+    SFX.fire();
   }
   floatText(ar.x, ar.y - 14, '−' + dmg, h.part === 'head' ? '#ffd166' : '#fff', dmg >= 40);
   if (h.part === 'head') floatText(ch.pts[0].x, ch.pts[0].y - 46, '¡A la cabeza!', '#ffd166', true);
@@ -173,10 +176,10 @@ function arrowHitChar(ar, ch, h) {
 function breakPot(ar) {
   ar.state = 'gone';
   burst(ar.x, ar.y, '#ee8c49', 24, 7, true);
-  SFX.wood();
+  SFX.fire();
   impact(5, 0.045);
   for (const prop of S.field) {
-    if (prop.kind === 'hay' && Math.hypot(prop.x - ar.x, prop.y - ar.y) <= ARROW.potRadius) ignite(prop);
+    if (prop.kind === 'hay' && Math.hypot(prop.x - ar.x, prop.y - ar.y) <= ARROW.potRadius) ignite(prop, false);
   }
   for (const ch of S.chars) {
     const torso = ch.pts[2];
@@ -190,7 +193,7 @@ function breakPot(ar) {
 }
 function updArrow(ar) {
   if (ar.state === 'world') {
-    if (++ar.t > 900) ar.state = 'gone';
+    if (ar.field?.spent || ++ar.t > 900) ar.state = 'gone';
     return;
   }
   if (ar.state !== 'fly') return;
@@ -210,9 +213,15 @@ function updArrow(ar) {
         return;
       }
     }
-    if (hitField(ar)) {
+    const field = hitField(ar);
+    if (field) {
       if (ar.type === 'pot') breakPot(ar);
-      else ar.state = 'gone';
+      else if (field.kind === 'wood' && !field.spent) {
+        ar.state = 'world';
+        ar.field = field;
+        ar.t = 0;
+        ar.ang = Math.atan2(ar.vy, ar.vx);
+      } else ar.state = 'gone';
       return;
     }
     for (const ch of S.chars) {
@@ -234,7 +243,7 @@ function updArrow(ar) {
         ar.t = 0;
         ar.ang = Math.atan2(ar.vy, ar.vx);
         burst(ar.x, ar.y, '#b5a392', 8, 4, true);
-        SFX.wood();
+        SFX.stone();
         return;
       }
     if (ar.y > GROUND) {

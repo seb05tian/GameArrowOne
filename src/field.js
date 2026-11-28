@@ -15,26 +15,27 @@ function makeField() {
     ];
   });
 }
-function ignite(prop) {
+function ignite(prop, sound = true) {
   if (prop.burn || prop.spent) return;
   prop.burn = FIELD.hayBurn;
   burst(prop.x, prop.y, '#f29443', 18, 4);
+  if (sound) SFX.fire();
 }
 function hitField(ar) {
   for (const p of S.field) {
     if (p.spent || p.falling || Math.abs(ar.x - p.x) > p.w / 2 || Math.abs(ar.y - p.y) > p.h / 2) continue;
     if (p.kind === 'hay') {
-      if (ar.type === 'fire' || ar.type === 'pot') ignite(p);
+      if (ar.type === 'fire' || ar.type === 'pot') ignite(p, ar.type === 'fire');
       else continue;
     } else if (p.kind === 'wood') {
       p.hp -= ar.type === 'pot' ? ARROW.potWoodDamage : Math.hypot(ar.vx, ar.vy) * ar.owner.dmgMult;
       burst(ar.x, ar.y, '#c28a51', p.hp <= 0 ? 18 : 8, 5, true);
-      SFX.wood();
       if (p.hp <= 0) {
+        SFX.crack();
         p.spent = true;
         impact(5, 0.035);
         floatText(p.x, p.y - 30, '¡Barricada rota!', '#ffd166');
-      }
+      } else SFX.wood();
     } else {
       p.falling = true;
       p.drop = 0;
@@ -42,9 +43,9 @@ function hitField(ar) {
       burst(p.x, p.y, '#c99759', 9, 4);
       SFX.clank();
     }
-    return true;
+    return p;
   }
-  return false;
+  return null;
 }
 function updField() {
   for (const p of S.field) {
@@ -54,6 +55,7 @@ function updField() {
       p.drop += p.vy;
       if (p.y + p.drop >= p.floor - 7) {
         p.spent = true;
+        SFX.oil();
         burst(p.x, p.floor - 7, '#b3833c', 22, 6);
         floatText(p.x, p.floor - 35, '¡Aceite!', '#f5c27a', true);
         for (const ch of S.chars) {
