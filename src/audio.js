@@ -1,4 +1,6 @@
 /* ---------- Sonido sintetizado ---------- */
+import { settings } from './state.js';
+
 let AC = null,
   muted = false;
 function audio() {
@@ -8,21 +10,21 @@ function audio() {
   } catch {}
 }
 function tone(f, d, type, v, slide) {
-  if (!AC || muted) return;
+  if (!AC || muted || !settings.effects) return;
   const t = AC.currentTime,
     o = AC.createOscillator(),
     g = AC.createGain();
   o.type = type || 'sine';
   o.frequency.setValueAtTime(f, t);
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, f * slide), t + d);
-  g.gain.setValueAtTime(v || 0.12, t);
+  g.gain.setValueAtTime((v || 0.12) * settings.effects, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + d);
   o.connect(g).connect(AC.destination);
   o.start(t);
   o.stop(t + d + 0.03);
 }
 function noise(d, v, freq, q) {
-  if (!AC || muted) return;
+  if (!AC || muted || !settings.effects) return;
   const len = Math.floor(AC.sampleRate * d),
     b = AC.createBuffer(1, len, AC.sampleRate),
     c = b.getChannelData(0);
@@ -34,7 +36,7 @@ function noise(d, v, freq, q) {
   f.frequency.value = freq;
   f.Q.value = q;
   const g = AC.createGain();
-  g.gain.value = v;
+  g.gain.value = v * settings.effects;
   s.connect(f).connect(g).connect(AC.destination);
   s.start();
 }

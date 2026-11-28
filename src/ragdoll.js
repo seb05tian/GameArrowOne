@@ -1,4 +1,5 @@
 import { GROUND } from './config.js';
+import { AI, FIRE, PLAYER, STAMINA } from './balance.js';
 import { rand, segDist } from './utils.js';
 import { S } from './state.js';
 import { floatText, impact } from './effects.js';
@@ -21,7 +22,7 @@ const BONES = [
 class Char {
   constructor(o) {
     Object.assign(this, o);
-    this.maxStam = this.maxStam || 100;
+    this.maxStam = this.maxStam || PLAYER.stam;
     this.hp = this.maxHp;
     this.hpShown = this.hp;
     this.stam = this.maxStam;
@@ -36,6 +37,9 @@ class Char {
     this.burn = 0;
     this.flash = 0;
     this.cool = 0;
+    this.dodgeT = 0;
+    this.dodgeCool = 0;
+    this.dodgeDx = 0;
     this.helmetMax = this.helmet;
     this.chestMax = this.chest;
     this.shieldMax = this.shieldHp;
@@ -43,7 +47,9 @@ class Char {
     this.len = [13 * s, 34 * s, 16 * s, 16 * s, 16 * s, 16 * s, 22 * s, 22 * s, 22 * s, 22 * s];
     this.pts = this.targets().map((p) => ({ x: p.x, y: p.y, px: p.x, py: p.y }));
     this.ai = {
-      t: rand(70, 120),
+      t: rand(...AI.initialWait),
+      shots: 0,
+      enraged: false,
       phase: 'wait',
       target: -0.4,
       power: 0.8,
@@ -81,6 +87,11 @@ class Char {
     return [P(1, -91), P(-1, -78), P(0, -44), elF, haF, elB, haB, P(-7, -22), P(-11, 0), P(8, -22), P(12, 0)];
   }
   step() {
+    if (this.dodgeCool > 0) this.dodgeCool--;
+    if (!this.dead && this.dodgeT > 0) {
+      this.x += this.dodgeDx;
+      this.dodgeT--;
+    }
     const damp = this.dead ? 0.995 : 0.92;
     for (const p of this.pts) {
       const vx = (p.x - p.px) * damp,
@@ -121,9 +132,9 @@ class Char {
     if (this.cool > 0) this.cool--;
     if (this.burn > 0) {
       this.burn--;
-      if (this.burn % 30 === 0 && !this.dead) {
-        this.damage(4);
-        floatText(this.pts[2].x, this.pts[2].y - 30, '-4', '#ff9a3c');
+      if (this.burn % FIRE.tick === 0 && !this.dead) {
+        this.damage(FIRE.damage);
+        floatText(this.pts[2].x, this.pts[2].y - 30, '−' + FIRE.damage, '#ff9a3c');
       }
       if (S.t % 2 === 0) {
         const p = this.pts[(Math.random() * 3) | 0];
@@ -142,15 +153,15 @@ class Char {
     }
     if (!this.dead) {
       if (this.shield) {
-        this.stam -= 0.42;
+        this.stam -= STAMINA.shield;
         if (this.stam <= 0) {
           this.stam = 0;
           this.shield = false;
           this.tired = true;
           floatText(this.pts[0].x, this.pts[0].y - 30, '¡Agotado!', '#8ad0ff');
         }
-      } else this.stam = Math.min(this.maxStam, this.stam + 0.26);
-      if (this.tired && this.stam > 25) this.tired = false;
+      } else this.stam = Math.min(this.maxStam, this.stam + STAMINA.recover);
+      if (this.tired && this.stam > STAMINA.ready) this.tired = false;
     }
   }
   hitTest(x, y) {

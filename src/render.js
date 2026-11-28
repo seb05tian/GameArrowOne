@@ -1,4 +1,5 @@
 import { W, H, GROUND, G, WMAX } from './config.js';
+import { FIELD } from './balance.js';
 import { ctx, scale, dpr } from './canvas.js';
 import { rand } from './utils.js';
 import { S } from './state.js';
@@ -73,6 +74,41 @@ function castle(x, y, s, c) {
     ctx.fill();
   }
 }
+function scenery(color) {
+  if (S.region === 'forest') {
+    ctx.fillStyle = color;
+    for (const p of PINES) {
+      const y = 610 + (p.x % 60);
+      ctx.fillRect(p.x - 4, y - p.h, 8, p.h);
+      ctx.beginPath();
+      ctx.moveTo(p.x, y - p.h * 1.65);
+      ctx.lineTo(p.x + p.h * 0.36, y - p.h * 0.42);
+      ctx.lineTo(p.x - p.h * 0.36, y - p.h * 0.42);
+      ctx.fill();
+    }
+  } else if (S.region === 'village') {
+    ctx.fillStyle = color;
+    for (let i = 0; i < 8; i++) {
+      const x = 450 + i * 89;
+      const y = 512 + (i % 3) * 21;
+      ctx.fillRect(x - 25, y, 50, 700 - y);
+      ctx.beginPath();
+      ctx.moveTo(x - 32, y + 3);
+      ctx.lineTo(x, y - 27);
+      ctx.lineTo(x + 32, y + 3);
+      ctx.fill();
+      ctx.fillRect(x + 15, y - 21, 7, 20);
+    }
+  } else if (S.region === 'fortress') {
+    ctx.fillStyle = color;
+    ctx.fillRect(375, 480, 840, 140);
+    for (let x = 380; x < 1210; x += 28) ctx.fillRect(x, 467, 14, 16);
+    castle(430, 540, 0.82, color);
+    castle(1040, 540, 0.82, color);
+  } else {
+    castle(674, 518, S.region === 'castle' ? 2.15 : 1.6, color);
+  }
+}
 function drawBG(light, drift) {
   const night = light === LIGHT[3];
   const g = ctx.createLinearGradient(0, 0, 0, GROUND);
@@ -109,7 +145,7 @@ function drawBG(light, drift) {
   ctx.translate(drift * 0.32, 0);
   ctx.fillStyle = light.land[0];
   ctx.fill(MT1);
-  castle(674, 518, 1.6, light.land[1]);
+  scenery(light.land[1]);
   ctx.translate(drift * 0.35, 0);
   ctx.fillStyle = light.land[1];
   ctx.fill(MT2);
@@ -345,6 +381,12 @@ function arrowShape(x, y, a, type, alpha) {
   ctx.globalAlpha = alpha == null ? 1 : alpha;
   ctx.translate(x, y);
   ctx.rotate(a);
+  if (type === 'pot') {
+    potShape();
+    ctx.restore();
+    return;
+  }
+  if (type === 'bolt') ctx.scale(0.72, 1.2);
   ctx.strokeStyle = '#6b4a2a';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
@@ -371,6 +413,19 @@ function arrowShape(x, y, a, type, alpha) {
   ctx.lineTo(-36, 5);
   ctx.fill();
   ctx.restore();
+}
+function potShape() {
+  ctx.fillStyle = '#b96440';
+  ctx.strokeStyle = '#46291e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 10, 12, 0, 0, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#773723';
+  ctx.fillRect(-6, -12, 12, 5);
+  ctx.fillStyle = '#ffd18c';
+  ctx.fillRect(-2, -15, 4, 5);
 }
 function limb(a, b, c) {
   ctx.beginPath();
@@ -515,11 +570,27 @@ function drawChar(ch) {
       cx = P[4].x - Math.cos(th) * 14 * s,
       cy = P[4].y - Math.sin(th) * 14 * s,
       R = 22 * s;
+    if (ch.kind === 'potter') {
+      if (ch.draw > 0.03 && !ch.dead) {
+        ctx.save();
+        ctx.translate(P[4].x, P[4].y - 7);
+        potShape();
+        ctx.restore();
+      }
+      return;
+    }
     ctx.strokeStyle = '#6b3f1f';
     ctx.lineWidth = 4 * s;
     ctx.beginPath();
     ctx.arc(cx, cy, R, th - 1.05, th + 1.05);
     ctx.stroke();
+    if (ch.kind === 'crossbow') {
+      ctx.lineWidth = 5 * s;
+      ctx.beginPath();
+      ctx.moveTo(P[4].x - Math.cos(th) * 14 * s, P[4].y - Math.sin(th) * 14 * s);
+      ctx.lineTo(P[4].x + Math.cos(th) * 12 * s, P[4].y + Math.sin(th) * 12 * s);
+      ctx.stroke();
+    }
     const t1 = { x: cx + Math.cos(th - 1.05) * R, y: cy + Math.sin(th - 1.05) * R },
       t2 = { x: cx + Math.cos(th + 1.05) * R, y: cy + Math.sin(th + 1.05) * R };
     ctx.strokeStyle = '#efe6d2';
@@ -545,6 +616,69 @@ function drawChar(ch) {
       isFinite(ch.shieldMax) ? ch.shieldMax - ch.shieldHp : 0,
     );
 }
+function drawBag(kind, x, y, radius) {
+  ctx.fillStyle = kind === 'pan' ? '#b07a3c' : kind === 'pocion' ? '#3d8fe0' : '#e8b628';
+  ctx.strokeStyle = '#2a1a0a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#261414';
+  ctx.font = 'bold 11px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(kind === 'pan' ? 'P' : kind === 'pocion' ? 'E' : 'O', x, y + 4);
+}
+function drawField(p) {
+  if (p.spent) return;
+  const { x, y, w, h } = p;
+  if (p.kind === 'wood') {
+    ctx.fillStyle = '#532f21';
+    ctx.fillRect(x - w / 2 - 2, y - h / 2, w + 4, h);
+    ctx.fillStyle = '#ab7547';
+    for (let i = -1; i <= 1; i++) ctx.fillRect(x + i * 9 - 3, y - h / 2 + 4, 6, h - 8);
+    ctx.fillStyle = '#68554c';
+    ctx.fillRect(x - w / 2 - 2, y - 15, w + 4, 5);
+    ctx.fillRect(x - w / 2 - 2, y + 15, w + 4, 5);
+    if (p.hp < FIELD.barricadeHp) {
+      ctx.fillStyle = '#322017';
+      ctx.fillRect(x - w / 2, y - h / 2 - 8, w, 4);
+      ctx.fillStyle = '#f1bd86';
+      ctx.fillRect(x - w / 2, y - h / 2 - 8, (w * p.hp) / FIELD.barricadeHp, 4);
+    }
+  } else if (p.kind === 'oil') {
+    if (p.falling) {
+      ctx.strokeStyle = '#c28b42';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(x, y + 10);
+      ctx.lineTo(x + 4, y + p.drop);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#694933';
+      ctx.fillRect(x - 3, y + 8, 6, p.floor - y - 8);
+    }
+    ctx.fillStyle = '#38333b';
+    ctx.strokeStyle = '#211c20';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, w / 2, h / 2, p.falling ? 0.5 : 0, 0, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#bb8941';
+    ctx.beginPath();
+    ctx.ellipse(x + (p.falling ? 5 : 0), y - 7, w / 2 - 3, 5, p.falling ? 0.5 : 0, 0, 7);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = p.burn ? '#86472b' : '#c9a459';
+    ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.fillStyle = '#856533';
+    for (let i = -2; i <= 2; i++) ctx.fillRect(x - w / 2 + 3, y + i * 5, w - 6, 1);
+    ctx.fillStyle = '#6d482b';
+    ctx.fillRect(x - 10, y - h / 2, 3, h);
+    ctx.fillRect(x + 7, y - h / 2, 3, h);
+  }
+}
 function drawRaven(r) {
   ctx.save();
   ctx.translate(r.x, r.y);
@@ -558,16 +692,7 @@ function drawRaven(r) {
     ctx.moveTo(0, 4);
     ctx.lineTo(0, 16);
     ctx.stroke();
-    ctx.fillStyle = r.bag === 'pan' ? '#b07a3c' : r.bag === 'pocion' ? '#3d8fe0' : '#e8b628';
-    ctx.beginPath();
-    ctx.arc(0, 22, 8, 0, 7);
-    ctx.fill();
-    ctx.strokeStyle = '#2a1a0a';
-    ctx.stroke();
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(r.bag === 'pan' ? 'P' : r.bag === 'pocion' ? 'E' : '$', 0, 26);
+    drawBag(r.bag, 0, 22, 8);
   }
   ctx.fillStyle = '#16161c';
   ctx.beginPath();
@@ -645,9 +770,9 @@ function bars(ch, x, right) {
   ctx.lineWidth = 2;
   ctx.strokeRect(x0, 14, w, 74);
   ctx.fillStyle = '#f6e7c6';
-  ctx.font = '22px MedievalSharp, Georgia, serif';
+  ctx.font = '24px MedievalSharp, Georgia, serif';
   ctx.textAlign = right ? 'right' : 'left';
-  ctx.fillText(ch.name, right ? x - 12 : x + 12, 40);
+  ctx.fillText(ch.name, right ? x - 12 : x + 12, 40, w - 24);
   const bx = x0 + 12;
   ctx.fillStyle = '#2a1a10';
   ctx.fillRect(bx, 48, w - 24, 14);
@@ -659,7 +784,7 @@ function bars(ch, x, right) {
   ctx.fillRect(bx, 66, w - 24, 8);
   ctx.fillStyle = ch.tired ? '#7a8a9a' : '#6fbf4a';
   ctx.fillRect(bx, 66, ((w - 24) * ch.stam) / ch.maxStam, 8);
-  ctx.font = '13px Alegreya, Georgia, serif';
+  ctx.font = '15px Alegreya, Georgia, serif';
   ctx.fillStyle = '#f6e7c6';
   const arm = [];
   if (ch.helmetMax) arm.push('Casco ' + '●'.repeat(ch.helmet) + '○'.repeat(ch.helmetMax - ch.helmet));
@@ -669,17 +794,24 @@ function bars(ch, x, right) {
   ctx.fillText(arm.join('   ') || ' ', right ? x - 12 : x + 12, 85);
 }
 function drawHUD() {
-  const [a, b] = S.chars;
+  const a = S.chars[0],
+    b = S.chars.at(-1);
   if (!a) return;
   bars(a, 20, false);
   bars(b, W - 20, true);
+  if (S.mode === 'coop') {
+    ctx.save();
+    ctx.translate(0, 80);
+    bars(S.chars[1], 20, false);
+    ctx.restore();
+  }
   ctx.fillStyle = 'rgba(40,25,12,.55)';
   ctx.fillRect(W / 2 - 120, 14, 240, 74);
   ctx.strokeStyle = '#c9a970';
   ctx.strokeRect(W / 2 - 120, 14, 240, 74);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f6e7c6';
-  ctx.font = '16px MedievalSharp, Georgia, serif';
+  ctx.font = '19px MedievalSharp, Georgia, serif';
   const str = Math.round((Math.abs(S.wind) / WMAX) * 10);
   ctx.fillText('Viento ' + str, W / 2, 36);
   const L = 8 + (Math.abs(S.wind) / WMAX) * 80,
@@ -697,14 +829,18 @@ function drawHUD() {
   ctx.lineTo(W / 2 + (dir * L) / 2, 57);
   ctx.fill();
   ctx.fillStyle = '#f6e7c6';
-  ctx.font = '15px Alegreya, Georgia, serif';
+  ctx.font = '19px Alegreya, Georgia, serif';
   ctx.fillText(
-    S.mode === 'campaign' ? `Batalla ${S.wave}   ·   Oro ${S.coins}` : `J1 ${S.score[0]} – ${S.score[1]} J2`,
+    S.mode === 'campaign'
+      ? `Batalla ${S.wave} · Oro ${S.coins}`
+      : S.mode === 'coop'
+        ? `Oleada ${S.wave}`
+        : `J1 ${S.score[0]} – ${S.score[1]} J2`,
     W / 2,
     78,
   );
   for (const ch of S.chars)
-    if (ch.ctrl === 'p1' || ch.ctrl === 'p2') {
+    if (ch.ctrl === 'p1' || ch.ctrl === 'p2' || (ch.ctrl === 'mouse' && ch.charge > 0)) {
       if (!ch.dead) {
         const n = ch.pts[1];
         ctx.save();
@@ -756,6 +892,7 @@ function drawAimGuide() {
     vx = Math.cos(a) * sp,
     vy = Math.sin(a) * sp;
   for (let i = 0; i < 26; i++) {
+    vx += S.wind;
     vy += G;
     x += vx;
     y += vy;
@@ -786,14 +923,13 @@ function render() {
   ctx.fillRect(-40, GROUND, W + 80, H - GROUND + 45);
   ctx.fillStyle = light.land[2];
   ctx.fillRect(-40, GROUND, W + 80, 6);
-  const teams = S.chars.length
-    ? S.chars
-    : [
-        { color: '#2b4f9e', accent: '#f2c230' },
-        { color: '#9b2a1f', accent: '#e8e0d0' },
-      ];
+  const teams = [
+    { color: '#2b4f9e', accent: '#f2c230' },
+    { color: '#9b2a1f', accent: '#e8e0d0' },
+  ];
   if (!S.towers.length) makeTowers(false);
-  S.towers.forEach((t, i) => drawTower(t, i, teams[i] || teams[0], light === LIGHT[3]));
+  S.towers.forEach((t, i) => drawTower(t, i, S.chars.find((ch) => ch.tower === t) ?? teams[i], light === LIGHT[3]));
+  for (const prop of S.field) drawField(prop);
   for (const ar of S.arrows)
     if (ar.state === 'world') arrowShape(ar.x, ar.y, ar.ang, ar.type, Math.min(1, (900 - ar.t) / 60));
   for (const d of S.debris) drawDebris(d);
@@ -814,9 +950,10 @@ function render() {
   for (const ar of S.arrows) {
     if (ar.state !== 'fly') continue;
     trail(ar);
-    arrowShape(ar.x, ar.y, ar.ang, ar.type);
+    arrowShape(ar.x, ar.y, ar.type === 'pot' ? ar.t * 0.19 : ar.ang, ar.type);
   }
   for (const r of S.ravens) drawRaven(r);
+  for (const bag of S.bags) if (!bag.claimed) drawBag(bag.kind, bag.x, bag.y, bag.radius);
   for (const p of S.parts) {
     ctx.globalAlpha = Math.max(0, p.life / p.max);
     ctx.fillStyle = p.c;

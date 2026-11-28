@@ -1,22 +1,34 @@
-import { W, GROUND, FOES } from './config.js';
+import { W, GROUND } from './config.js';
+import { AI, CAMPAIGN, DIFFICULTIES, FIELD, FOES, PLAYER, ROUTE, SHOP_COSTS, STOCK, WIND } from './balance.js';
 import { rand, clamp } from './utils.js';
 import { audio, SFX } from './audio.js';
-import { S, up, ammo } from './state.js';
+import { S, up, ammo, progress, settings } from './state.js';
+import { saveProgress, starsFor } from './progress.js';
 import { Char } from './ragdoll.js';
 import { burst } from './effects.js';
-import { updArrow, spawnRaven } from './combat.js';
+import { updArrow, spawnRaven, updBags } from './combat.js';
+import { makeField, updField } from './field.js';
 import { updAI } from './ai.js';
-import { updPlayerMouse, updPlayerKeys } from './input.js';
+import { updPlayerMouse, updPlayerKeys, clearInput } from './input.js';
 import { showOv, hideOv, on, show, renderAmmo, menu, shop } from './ui.js';
 import { CLOUDS } from './render.js';
 
-/* ---------- Flujo de partida ---------- */
+const KEYS = {
+  p1: { up: 'KeyW', down: 'KeyS', shield: 'KeyA', fire: 'ShiftLeft' },
+  p2: { up: 'ArrowUp', down: 'ArrowDown', shield: 'ArrowRight', fire: 'ShiftRight' },
+};
+const BLUE = { color: '#2b4f9e', accent: '#f2c230' };
+const RED = { color: '#9b2a1f', accent: '#e8e0d0' };
+const GREEN = { color: '#316b58', accent: '#c4e5b2' };
+
 function makeTowers(boss) {
-  const ew = boss ? 180 : 150,
-    ex = Math.round(rand(1180, 1560 - ew - 40));
+  const coop = S.mode === 'coop';
+  const ew = coop ? 242 : boss ? 204 : 170;
+  const pw = coop ? 264 : S.mode === 'campaign' ? 192 : 150;
+  const rise = { village: 30, forest: 8, fortress: -20, castle: -38 }[S.region] ?? 0;
   S.towers = [
-    { x: 100, w: 150, y: Math.round(rand(540, 660)) },
-    { x: ex, w: ew, y: Math.round(rand(470, 650)) },
+    { x: 100, w: pw, y: Math.round(rand(540, 660) + rise) },
+    { x: Math.round(rand(1160, W - ew - 46)), w: ew, y: Math.round(rand(470, 650) + rise) },
   ];
 }
 function resetWorld() {
@@ -25,170 +37,229 @@ function resetWorld() {
   S.parts = [];
   S.texts = [];
   S.ravens = [];
+  S.bags = [];
+  S.field = [];
   S.endT = 0;
   S.slowT = 0;
   S.hitStop = 0;
   S.shake = 0;
   S.zoom = 0;
   S.defeated = null;
-  S.ravenT = rand(240, 420);
+  S.shots = S.hits = S.stars = 0;
+  S.ravenT = rand(...FIELD.ravenStart);
+  clearInput();
 }
 function startCampaign() {
   audio();
   S.mode = 'campaign';
-  S.wave = 1;
-  S.coins = 0;
-  Object.assign(up, { hp: 100, dmg: 1, stam: 100, helmet: 0, chest: 0, lvHp: 0, lvDmg: 0, lvStam: 0 });
-  Object.assign(ammo, { normal: Infinity, fire: 3, pierce: 2, triple: 2 });
+  S.wave = progress.wave;
+  S.coins = progress.coins;
+  Object.assign(up, progress.up);
+  Object.assign(ammo, STOCK, progress.stock);
   S.cur = 'normal';
   startBattle();
 }
-function foeFor(w) {
-  const cyc = Math.floor((w - 1) / 5),
-    b = FOES[(w - 1) % 5];
-  return Object.assign({}, b, {
-    hp: Math.round(b.hp * (1 + cyc * 0.3)),
-    dmg: b.dmg * (1 + cyc * 0.15),
-    name: b.name + (cyc ? ' (veterano)' : ''),
+function checkpoint() {
+  Object.assign(progress, {
+    wave: S.wave + 1,
+    coins: S.coins,
+    up: { ...up },
+    stock: { fire: ammo.fire, pierce: ammo.pierce, triple: ammo.triple },
+  });
+  saveProgress(progress);
+}
+function foeFor(w, difficulty, coop) {
+  const i = (w - 1) % ROUTE.length;
+  const cycle = Math.floor((w - 1) / ROUTE.length);
+  const route = ROUTE[i];
+  const foe = FOES[route.foe];
+  return {
+    ...foe,
+    look: foe.look ?? route.foe,
+    region: route.scene,
+    hp: Math.round(foe.hp * (1 + cycle * CAMPAIGN.veteranHp) * (coop ? CAMPAIGN.coopHp : 1)),
+    dmg: foe.dmg * (1 + cycle * CAMPAIGN.veteranDamage) * difficulty.damage,
+    name: foe.name + (cycle ? ' (veterano)' : ''),
+  };
+}
+function player(tower, face, options) {
+  return new Char({
+    tower,
+    x: tower.x + tower.w / 2,
+    y: tower.y,
+    face,
+    s: 1,
+    maxHp: PLAYER.hp,
+    maxStam: PLAYER.stam,
+    helmet: SHOP_COSTS.helm[2],
+    chest: 0,
+    shieldHp: Infinity,
+    dmgMult: PLAYER.dmg,
+    ...options,
   });
 }
-function startBattle() {
-  resetWorld();
-  const F = foeFor(S.wave);
-  makeTowers(F.boss);
-  const mw = Math.min(0.055, 0.012 + S.wave * 0.007);
-  S.windBase = (Math.random() * 2 - 1) * mw;
-  const pt = S.towers[0],
-    et = S.towers[1];
-  const pl = new Char({
-    x: pt.x + pt.w / 2,
-    y: pt.y,
-    face: 1,
-    s: 1,
-    color: '#2b4f9e',
-    accent: '#f2c230',
-    name: 'Tú',
-    maxHp: up.hp,
-    maxStam: up.stam,
-    helmet: up.helmet ? 2 : 0,
-    chest: up.chest ? 3 : 0,
-    shieldHp: Infinity,
-    ctrl: 'mouse',
-    dmgMult: up.dmg,
-  });
-  const en = new Char({
-    x: et.x + et.w / 2,
-    y: et.y,
-    face: -1,
-    s: F.s,
-    color: F.color,
-    accent: F.accent,
-    name: F.name,
-    maxHp: F.hp,
-    helmet: F.helmet,
-    chest: F.chest,
-    shieldHp: F.shield,
-    ctrl: 'ai',
-    dmgMult: F.dmg,
-    boss: F.boss,
-    look: (S.wave - 1) % FOES.length,
-  });
-  S.chars = [pl, en];
-  const w = S.wave - 1;
-  S.aiErr = clamp(0.1 - w * 0.01, 0.025, 0.1);
-  S.windKnow = clamp(0.15 + w * 0.12, 0, 0.95);
-  S.shieldSkill = clamp(0.35 + w * 0.06, 0, 0.85);
+function beginBattle(banner) {
   S.state = 'play';
-  S.banner = 'Batalla ' + S.wave + ': ' + F.name;
+  S.banner = banner;
   S.bannerT = 150;
   hideOv();
   renderAmmo();
-  show('ammo', true);
-  show('shieldBtn', true);
+  show('ammo', S.mode === 'campaign');
+  show('shieldBtn', S.mode === 'campaign');
+  show('dodgeBtns', S.mode === 'campaign');
   show('menuBtn', true);
+}
+function startBattle() {
+  resetWorld();
+  const coop = S.mode === 'coop';
+  const difficulty = DIFFICULTIES[settings.difficulty];
+  const foe = foeFor(S.wave, difficulty, coop);
+  S.region = foe.region;
+  makeTowers(foe.boss);
+  const mw = Math.min(WIND.cap, WIND.initial + S.wave * WIND.wave);
+  S.windBase = rand(-mw, mw);
+  const [pt, et] = S.towers;
+  const enemy = new Char({
+    tower: et,
+    x: et.x + et.w / 2,
+    y: et.y,
+    face: -1,
+    s: foe.s,
+    color: foe.color,
+    accent: foe.accent,
+    name: foe.name,
+    maxHp: foe.hp,
+    helmet: foe.helmet,
+    chest: foe.chest,
+    shieldHp: foe.shield,
+    ctrl: 'ai',
+    dmgMult: foe.dmg,
+    boss: foe.boss,
+    kind: foe.kind,
+    look: foe.look,
+  });
+  enemy.ai.pace = difficulty.pace;
+  enemy.ai.t *= difficulty.pace;
+  if (coop) {
+    S.chars = [
+      player(pt, 1, { ...BLUE, x: pt.x + 54, name: 'Jugador 1', ctrl: 'p1' }),
+      player(pt, 1, { ...GREEN, x: pt.x + 126, name: 'Jugador 2', ctrl: 'p2' }),
+      enemy,
+    ];
+  } else {
+    S.chars = [
+      player(pt, 1, {
+        ...BLUE,
+        name: 'Tú',
+        ctrl: 'mouse',
+        maxHp: up.hp,
+        maxStam: up.stam,
+        helmet: up.helmet ? SHOP_COSTS.helm[2] : 0,
+        chest: up.chest ? SHOP_COSTS.chest[2] : 0,
+        dmgMult: up.dmg,
+      }),
+      enemy,
+    ];
+  }
+  const w = S.wave - 1;
+  S.aiErr = clamp(AI.aimError - w * AI.errorStep, AI.minError, AI.aimError) * difficulty.aim;
+  S.windKnow = clamp(AI.windKnowledge + w * AI.windStep, 0, AI.maxWindKnowledge);
+  S.shieldSkill = clamp(AI.shieldChance + w * AI.shieldStep, 0, AI.maxShieldChance);
+  makeField();
+  beginBattle(coop ? 'Oleada ' + S.wave + ' · ' + foe.name : 'Batalla ' + S.wave + ' · ' + foe.name);
+}
+function startCoop() {
+  audio();
+  S.mode = 'coop';
+  S.wave = 1;
+  startBattle();
 }
 function startDuel() {
   audio();
   S.mode = 'duel';
+  S.wave = 1;
+  S.region = null;
   S.score = [0, 0];
   duelRound();
 }
 function duelRound() {
   resetWorld();
   makeTowers(false);
-  S.windBase = (Math.random() * 2 - 1) * 0.045;
-  S.aiErr = 0;
-  const pt = S.towers[0],
-    et = S.towers[1];
-  const base = { s: 1, maxHp: 100, helmet: 2, chest: 0, shieldHp: Infinity, dmgMult: 1 };
+  S.windBase = rand(-WIND.duel, WIND.duel);
+  const [pt, et] = S.towers;
   S.chars = [
-    new Char(
-      Object.assign({}, base, {
-        x: pt.x + pt.w / 2,
-        y: pt.y,
-        face: 1,
-        color: '#2b4f9e',
-        accent: '#f2c230',
-        name: 'Jugador 1',
-        ctrl: 'p1',
-      }),
-    ),
-    new Char(
-      Object.assign({}, base, {
-        x: et.x + et.w / 2,
-        y: et.y,
-        face: -1,
-        color: '#9b2a1f',
-        accent: '#e8e0d0',
-        name: 'Jugador 2',
-        ctrl: 'p2',
-      }),
-    ),
+    player(pt, 1, { ...BLUE, name: 'Jugador 1', ctrl: 'p1' }),
+    player(et, -1, { ...RED, name: 'Jugador 2', ctrl: 'p2' }),
   ];
-  S.state = 'play';
-  S.banner = 'Ronda ' + (S.score[0] + S.score[1] + 1) + ' · al mejor de 5';
-  S.bannerT = 130;
-  hideOv();
-  show('ammo', false);
-  show('shieldBtn', false);
-  show('menuBtn', true);
+  beginBattle('Ronda ' + (S.score[0] + S.score[1] + 1) + ' · al mejor de ' + (CAMPAIGN.duelWins * 2 - 1));
 }
 function onDeath(ch) {
   burst(ch.pts[2].x, ch.pts[2].y, '#d8c79a', 16, 6);
   if (S.state === 'play') {
     S.slowT = 0.85;
+    if (S.mode === 'coop' && S.chars.some((ally) => ally.face === ch.face && !ally.dead)) return;
     S.defeated = ch;
     S.state = 'ending';
     S.endT = 0;
+    clearInput();
+    for (const c of S.chars) c.shield = false;
   }
 }
 function endRound() {
-  const [a, b] = S.chars;
+  const a = S.chars[0];
+  const b = S.chars.at(-1);
   if (S.mode === 'campaign') {
     if (a.dead) {
       SFX.lose();
       S.state = 'over';
       showOv(
-        `<div class="panel"><h2>Has caído en la batalla ${S.wave}</h2><p>Tu oro acumulado: <span class="gold">${S.coins}</span></p><button class="btn" id="bRetry">Volver a empezar</button><button class="btn alt" id="bMenu">Menú</button></div>`,
+        '<div class="panel"><h2>Has caído en la batalla ' +
+          S.wave +
+          '</h2><button class="btn" id="bRetry">Reintentar batalla</button><button class="btn alt" id="bMenu">Menú</button></div>',
       );
       on('bRetry', startCampaign);
       on('bMenu', menu);
     } else {
       SFX.win();
-      const rw = Math.round((30 + S.wave * 8) * (b.boss ? 3 : 1));
+      const rw = (CAMPAIGN.awardBase + S.wave * CAMPAIGN.awardWave) * (b.boss ? CAMPAIGN.bossAward : 1);
       S.coins += rw;
+      S.stars = starsFor(a.hp, a.maxHp, S.hits, S.shots);
+      progress.stars[S.wave] = Math.max(progress.stars[S.wave] || 0, S.stars);
+      checkpoint();
       S.state = 'shop';
       shop(rw);
+    }
+  } else if (S.mode === 'coop') {
+    if (S.chars.slice(0, -1).every((ch) => ch.dead)) {
+      SFX.lose();
+      S.state = 'over';
+      showOv(
+        '<div class="panel"><h2>El equipo cayó en la oleada ' +
+          S.wave +
+          '</h2><button class="btn" id="bAgain">Otra vez</button><button class="btn alt" id="bMenu">Menú</button></div>',
+      );
+      on('bAgain', startCoop);
+      on('bMenu', menu);
+    } else {
+      SFX.win();
+      S.wave++;
+      startBattle();
     }
   } else {
     const wi = a.dead && b.dead ? -1 : a.dead ? 1 : 0;
     if (wi >= 0) S.score[wi]++;
-    if (S.score[0] >= 3 || S.score[1] >= 3) {
+    if (S.score.some((score) => score >= CAMPAIGN.duelWins)) {
       SFX.win();
       S.state = 'over';
-      const n = S.score[0] >= 3 ? 1 : 2;
+      const n = S.score[0] >= CAMPAIGN.duelWins ? 1 : 2;
       showOv(
-        `<div class="panel"><h2>¡Victoria del Jugador ${n}!</h2><p>Marcador final ${S.score[0]} – ${S.score[1]}</p><button class="btn" id="bAgain">Otra vez</button><button class="btn alt" id="bMenu">Menú</button></div>`,
+        '<div class="panel"><h2>¡Victoria del Jugador ' +
+          n +
+          '!</h2><p>Marcador final ' +
+          S.score[0] +
+          ' – ' +
+          S.score[1] +
+          '</p><button class="btn" id="bAgain">Otra vez</button><button class="btn alt" id="bMenu">Menú</button></div>',
       );
       on('bAgain', startDuel);
       on('bMenu', menu);
@@ -196,25 +267,25 @@ function endRound() {
   }
 }
 
-/* ---------- Simulación ---------- */
 function step() {
   if (S.state === 'paused') return;
   S.t++;
-  S.wind = S.windBase * (1 + 0.15 * Math.sin(S.t * 0.01));
+  S.wind = S.windBase * (1 + WIND.gust * Math.sin(S.t * 0.01));
   if (S.bannerT > 0) S.bannerT--;
-  const [a, b] = S.chars;
   if (S.state === 'play') {
-    if (a && b) {
-      if (a.ctrl === 'mouse') updPlayerMouse(a);
-      else if (a.ctrl === 'p1') updPlayerKeys(a, { up: 'KeyW', down: 'KeyS', shield: 'KeyA', fire: 'ShiftLeft' });
-      if (b.ctrl === 'ai') updAI(b, a);
-      else if (b.ctrl === 'p2')
-        updPlayerKeys(b, { up: 'ArrowUp', down: 'ArrowDown', shield: 'ArrowRight', fire: 'ShiftRight' });
+    for (const ch of S.chars) {
+      if (ch.ctrl === 'mouse') updPlayerMouse(ch);
+      else if (ch.ctrl === 'ai') {
+        const targets = S.chars.filter((target) => target.face !== ch.face && !target.dead);
+        updAI(ch, targets[ch.ai.shots % targets.length]);
+      } else updPlayerKeys(ch, KEYS[ch.ctrl]);
     }
     if (--S.ravenT <= 0) {
       spawnRaven();
-      S.ravenT = rand(420, 720);
+      S.ravenT = rand(...FIELD.ravenInterval);
     }
+    updField();
+    updBags();
   }
   for (const c of S.chars) c.step();
   for (const ar of S.arrows) updArrow(ar);
@@ -279,4 +350,4 @@ function step() {
   if (S.state === 'ending' && ++S.endT > 110) endRound();
 }
 
-export { makeTowers, resetWorld, startCampaign, startDuel, startBattle, onDeath, step };
+export { makeTowers, resetWorld, startCampaign, startDuel, startCoop, startBattle, checkpoint, onDeath, step };
