@@ -1,6 +1,6 @@
 import { audio, SFX, toggleMute } from './audio.js';
 import { S, up, ammo, AMMO } from './state.js';
-import { startCampaign, startDuel, startBattle } from './game.js';
+import { resetWorld, startCampaign, startDuel, startBattle } from './game.js';
 
 const SHOP = [
   {
@@ -88,7 +88,7 @@ function shop(rw) {
     return `<button data-id="${it.id}" ${owned || S.coins < c ? 'disabled' : ''}><span>${owned ? '✔' : c + ' oro'}</span><b>${it.n}</b>${it.d}</button>`;
   }).join('');
   showOv(
-    `<div class="panel"><h2>${rw ? '¡Victoria! +' + rw + ' de oro' : 'El herrero'}</h2><p>Oro: <span class="gold">${S.coins}</span> · Flechas: fuego ${ammo.fire}, perforantes ${ammo.pierce}, triples ${ammo.triple}</p><div class="shop">${items}</div><button class="btn" id="bNext">Siguiente batalla ⚔</button></div>`,
+    `<div class="panel"><h2>${rw ? '¡Victoria! +' + rw + ' de oro' : 'El herrero'}</h2><p>Oro: <span class="gold">${S.coins}</span> · Flechas: fuego ${ammo.fire}, perforantes ${ammo.pierce}, triples ${ammo.triple}</p><div class="shop">${items}</div><button class="btn" id="bNext">Siguiente batalla</button></div>`,
   );
   document.querySelectorAll('.shop button').forEach((b) =>
     b.addEventListener('click', () => {
@@ -108,12 +108,16 @@ function shop(rw) {
   });
 }
 function menu() {
+  resetWorld();
+  S.chars = [];
+  S.towers = [];
+  S.windBase = 0.018;
   S.state = 'menu';
   S.mode = 'menu';
   show('ammo', false);
   show('shieldBtn', false);
   show('menuBtn', false);
-  showOv(`<div class="panel"><h1>Asedio de Trapo</h1><p class="sub">Prototipo · arqueros medievales con física de muñeco de trapo</p>
+  showOv(`<div class="panel title"><h1>Asedio de Trapo</h1>
  <button class="btn" id="bCamp">Campaña</button><button class="btn alt" id="bDuel">Duelo · 2 jugadores</button>
  <div class="help">
  <p><b>Campaña:</b> pulsa y arrastra <i>hacia atrás</i>, como una honda, y suelta para disparar. <kbd>Clic derecho</kbd> o <kbd>Espacio</kbd>: levantar el escudo (gasta estamina). <kbd>1</kbd>–<kbd>4</kbd>: tipo de flecha.</p>
@@ -123,16 +127,45 @@ function menu() {
   on('bCamp', startCampaign);
   on('bDuel', startDuel);
 }
+function togglePause() {
+  if (S.state === 'paused') {
+    S.state = 'play';
+    hideOv();
+    document.getElementById('c').focus();
+  } else if (S.state === 'play') {
+    S.state = 'paused';
+    showOv(`<div class="panel pause"><h2>En pausa</h2>
+      <button class="btn" id="bResume">Continuar</button><button class="btn alt" id="bMenu">Salir al menú</button>
+      <label class="motion"><input type="checkbox" id="motionToggle" ${S.reduced ? 'checked' : ''}> Reducir efectos</label></div>`);
+    on('bResume', togglePause);
+    on('bMenu', menu);
+    document.getElementById('motionToggle').addEventListener('change', (e) => {
+      S.motionOverride = S.reduced = e.target.checked;
+      document.documentElement.classList.toggle('reduce-effects', S.reduced);
+      if (S.reduced) {
+        S.shake = 0;
+        S.hitStop = 0;
+        for (const ch of S.chars) ch.flash = 0;
+      }
+    });
+  }
+}
 const ov = document.getElementById('ov');
 function showOv(h) {
   ov.innerHTML = h;
   ov.classList.remove('hidden');
+  document.getElementById('ammo').inert = true;
+  document.getElementById('shieldBtn').inert = true;
+  document.getElementById('menuBtn').inert = true;
   const b = ov.querySelector('.btn');
-  if (b) b.focus();
+  if (b) b.focus({ preventScroll: true });
 }
 function hideOv() {
   ov.classList.add('hidden');
   ov.innerHTML = '';
+  document.getElementById('ammo').inert = false;
+  document.getElementById('shieldBtn').inert = false;
+  document.getElementById('menuBtn').inert = false;
 }
 function on(id, f) {
   const el = document.getElementById(id);
@@ -149,7 +182,7 @@ const ammoEl = document.getElementById('ammo');
 function renderAmmo() {
   ammoEl.innerHTML = AMMO.map(
     ([k, n], i) =>
-      `<button data-a="${k}" class="${S.cur === k ? 'on' : ''}" ${ammo[k] > 0 ? '' : 'disabled'}>${n} <b>${ammo[k] === Infinity ? '∞' : ammo[k]}</b><small>${i + 1}</small></button>`,
+      `<button data-a="${k}" aria-pressed="${S.cur === k}" class="${S.cur === k ? 'on' : ''}" ${ammo[k] > 0 ? '' : 'disabled'}>${n} <b>${ammo[k] === Infinity ? '∞' : ammo[k]}</b><small>${i + 1}</small></button>`,
   ).join('');
 }
 ammoEl.addEventListener('click', (e) => {
@@ -157,13 +190,14 @@ ammoEl.addEventListener('click', (e) => {
   if (b && ammo[b.dataset.a] > 0) {
     S.cur = b.dataset.a;
     renderAmmo();
+    if (e.detail === 0) ammoEl.querySelector(`[data-a="${S.cur}"]`).focus();
   }
 });
-document.getElementById('menuBtn').addEventListener('click', menu);
+document.getElementById('menuBtn').addEventListener('click', togglePause);
 const muteBtn = document.getElementById('muteBtn');
 muteBtn.addEventListener('click', () => {
   audio();
   muteBtn.textContent = 'Sonido: ' + (toggleMute() ? 'no' : 'sí');
 });
 
-export { showOv, hideOv, on, show, renderAmmo, menu, shop };
+export { showOv, hideOv, on, show, renderAmmo, menu, shop, togglePause };

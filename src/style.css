@@ -19,7 +19,6 @@ body {
   font-family: Alegreya, Georgia, serif;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
   color: #3a2614;
 }
 #wrap {
@@ -31,6 +30,7 @@ body {
 }
 canvas {
   display: block;
+  touch-action: none;
 }
 #ov {
   position: fixed;
@@ -55,8 +55,47 @@ canvas {
   padding: 22px 26px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
   text-align: center;
-  max-height: 96vh;
+  max-height: calc(100dvh - 24px);
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #8a6a44 #f6e9cb;
+  animation: panel-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.title {
+  max-width: 610px;
+  border-color: #a08056;
+}
+.title h1 {
+  margin-bottom: 0.25em;
+  font-size: clamp(2.35rem, 7vw, 4.75rem);
+  letter-spacing: -0.035em;
+}
+.panel.pause {
+  max-width: 410px;
+}
+.motion {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+}
+input {
+  accent-color: #702c1a;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(7px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
+html.reduce-effects .panel {
+  animation: none;
 }
 h1 {
   font-family: MedievalSharp, Georgia, serif;
@@ -72,10 +111,6 @@ h2 {
   line-height: 1.1;
   margin: 2px 0 8px;
   color: #5a1a10;
-}
-.sub {
-  margin: 0 0 14px;
-  font-style: italic;
 }
 .btn {
   font-family: MedievalSharp, Georgia, serif;
@@ -97,9 +132,10 @@ h2 {
   transform: translateY(2px);
   box-shadow: 0 1px 0 #3a1408;
 }
-.btn:focus-visible,
-.shop button:focus-visible {
-  outline: 3px solid #f2c230;
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #2f5aa8;
   outline-offset: 2px;
 }
 .btn.alt {
@@ -208,6 +244,7 @@ kbd {
   border: 3px solid #f2c230;
   z-index: 5;
   display: none;
+  touch-action: none;
 }
 #muteBtn,
 #menuBtn {
@@ -221,13 +258,14 @@ kbd {
   border-radius: 5px;
   padding: 4px 8px;
   cursor: pointer;
-  min-height: 32px;
+  min-height: 44px;
 }
 #muteBtn {
   right: 8px;
 }
 #menuBtn {
-  right: 92px;
+  right: 8px;
+  bottom: 60px;
 }
 .hidden {
   display: none !important;
@@ -237,8 +275,28 @@ kbd {
     display: block;
   }
 }
-@media (max-width: 900px) {
+@media (pointer: coarse), (max-width: 900px) {
   #ammo {
-    bottom: 58px;
+    max-width: calc(100vw - 180px);
+    width: max-content;
+  }
+}
+@media (max-height: 480px) {
+  .panel {
+    padding: 12px 18px;
+  }
+  .title h1 {
+    font-size: clamp(2rem, 7vh, 3.4rem);
+  }
+  .shop {
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 6px;
+    margin: 8px 0;
+  }
+  #shieldBtn {
+    left: 8px;
+    bottom: 8px;
+    width: 58px;
+    height: 58px;
   }
 }

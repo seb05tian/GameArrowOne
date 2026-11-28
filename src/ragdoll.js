@@ -1,7 +1,7 @@
 import { GROUND } from './config.js';
 import { rand, segDist } from './utils.js';
 import { S } from './state.js';
-import { floatText } from './effects.js';
+import { floatText, impact } from './effects.js';
 import { onDeath } from './game.js';
 
 /* ---------- Muñeco de trapo ---------- */
@@ -23,6 +23,7 @@ class Char {
     Object.assign(this, o);
     this.maxStam = this.maxStam || 100;
     this.hp = this.maxHp;
+    this.hpShown = this.hp;
     this.stam = this.maxStam;
     this.aimL = -0.3;
     this.draw = 0;
@@ -116,6 +117,7 @@ class Char {
       });
     for (const p of this.pts) collidePoint(p);
     if (this.flash > 0) this.flash--;
+    this.hpShown += (this.hp - this.hpShown) * 0.1;
     if (this.cool > 0) this.cool--;
     if (this.burn > 0) {
       this.burn--;
@@ -169,7 +171,8 @@ class Char {
   damage(n) {
     if (this.dead) return;
     this.hp -= n;
-    this.flash = 8;
+    this.flash = S.reduced ? 0 : 6;
+    if (n >= 10) impact(n >= 40 ? 7 : 3, n >= 40 ? 0.055 : 0);
     if (this.hp <= 0) {
       this.hp = 0;
       this.dead = true;

@@ -7,15 +7,21 @@ import { menu } from './ui.js';
 let last = performance.now(),
   acc = 0;
 function loop(now) {
-  let dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (S.slowT > 0) {
-    S.slowT--;
-    S.timeScale = 0.3;
-  } else S.timeScale = 1;
-  acc += dt * S.timeScale;
+  const paused = S.state === 'paused';
+  if (!paused) {
+    const frozen = Math.min(dt, S.hitStop);
+    S.hitStop -= frozen;
+    const elapsed = dt - frozen;
+    const slow = Math.min(elapsed, S.slowT);
+    S.slowT -= slow;
+    acc += elapsed - slow * 0.7;
+    S.shake = Math.max(0, S.shake - dt * 34);
+    if (S.defeated) S.zoom += (1 - S.zoom) * (1 - Math.exp(-dt * 3.4));
+  }
   let n = 0;
-  while (acc >= 1 / 60 && n < 5) {
+  while (!paused && S.hitStop === 0 && acc >= 1 / 60 && n < 5) {
     step();
     acc -= 1 / 60;
     n++;

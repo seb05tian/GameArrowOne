@@ -27,7 +27,10 @@ function resetWorld() {
   S.ravens = [];
   S.endT = 0;
   S.slowT = 0;
-  S.timeScale = 1;
+  S.hitStop = 0;
+  S.shake = 0;
+  S.zoom = 0;
+  S.defeated = null;
   S.ravenT = rand(240, 420);
 }
 function startCampaign() {
@@ -88,6 +91,7 @@ function startBattle() {
     ctrl: 'ai',
     dmgMult: F.dmg,
     boss: F.boss,
+    look: (S.wave - 1) % FOES.length,
   });
   S.chars = [pl, en];
   const w = S.wave - 1;
@@ -150,9 +154,10 @@ function duelRound() {
   show('menuBtn', true);
 }
 function onDeath(ch) {
-  S.slowT = 50;
   burst(ch.pts[2].x, ch.pts[2].y, '#d8c79a', 16, 6);
   if (S.state === 'play') {
+    S.slowT = 0.85;
+    S.defeated = ch;
     S.state = 'ending';
     S.endT = 0;
   }
@@ -193,11 +198,12 @@ function endRound() {
 
 /* ---------- Simulación ---------- */
 function step() {
+  if (S.state === 'paused') return;
   S.t++;
   S.wind = S.windBase * (1 + 0.15 * Math.sin(S.t * 0.01));
   if (S.bannerT > 0) S.bannerT--;
   const [a, b] = S.chars;
-  if (S.state === 'play' || S.state === 'ending') {
+  if (S.state === 'play') {
     if (a && b) {
       if (a.ctrl === 'mouse') updPlayerMouse(a);
       else if (a.ctrl === 'p1') updPlayerKeys(a, { up: 'KeyW', down: 'KeyS', shield: 'KeyA', fire: 'ShiftLeft' });
@@ -259,6 +265,7 @@ function step() {
     p.life--;
   }
   S.parts = S.parts.filter((p) => p.life > 0);
+  if (S.parts.length > 240) S.parts.splice(0, S.parts.length - 240);
   for (const t of S.texts) {
     t.y -= 0.7;
     t.life--;
@@ -272,4 +279,4 @@ function step() {
   if (S.state === 'ending' && ++S.endT > 110) endRound();
 }
 
-export { makeTowers, startCampaign, startDuel, startBattle, onDeath, step };
+export { makeTowers, resetWorld, startCampaign, startDuel, startBattle, onDeath, step };

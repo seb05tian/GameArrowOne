@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Asedio de Trapo</title>
     <link rel="icon" type="image/svg+xml" href="/escudo.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -13,10 +13,10 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="wrap"><canvas id="c"></canvas></div>
+    <div id="wrap"><canvas id="c" tabindex="-1" aria-label="Campo de batalla"></canvas></div>
     <div id="ammo" class="hidden"></div>
     <button id="shieldBtn" class="hidden">Escudo</button>
-    <button id="menuBtn" class="hidden">Menú</button>
+    <button id="menuBtn" class="hidden" aria-keyshortcuts="Escape P">Pausa</button>
     <button id="muteBtn">Sonido: sí</button>
     <div id="ov"></div>
 

@@ -3,7 +3,7 @@ import { rand } from './utils.js';
 import { S } from './state.js';
 import { SFX } from './audio.js';
 import { BONES } from './ragdoll.js';
-import { floatText, burst, feathers } from './effects.js';
+import { floatText, burst, feathers, impact } from './effects.js';
 
 /* ---------- Disparo ---------- */
 const speedOf = (p) => 9 + p * 19;
@@ -110,6 +110,7 @@ function arrowHitChar(ar, ch, h) {
         ch.shieldHp = 0;
         ch.shield = false;
         armorDebris(ch, 'shield', ar);
+        impact(8, 0.05);
         floatText(ch.pts[4].x, ch.pts[4].y - 30, '¡Escudo roto!', '#ffd166', true);
       }
     } else floatText(ar.x, ar.y - 10, '¡Bloqueado!', '#bfe3ff');
@@ -123,6 +124,7 @@ function arrowHitChar(ar, ch, h) {
     burst(ar.x, ar.y, '#ffe08a', 12, 6);
     if (ch[key] === 0) {
       armorDebris(ch, key, ar);
+      impact(8, 0.05);
       floatText(ar.x, ar.y - 30, key === 'helmet' ? '¡Casco roto!' : '¡Peto roto!', '#ffd166', true);
     }
     if (!pierce) {
@@ -145,7 +147,7 @@ function arrowHitChar(ar, ch, h) {
   if (ar.type === 'fire') {
     ch.burn = 180;
   }
-  floatText(ar.x, ar.y - 14, '-' + dmg, h.part === 'head' ? '#ffd166' : '#fff');
+  floatText(ar.x, ar.y - 14, '−' + dmg, h.part === 'head' ? '#ffd166' : '#fff', dmg >= 40);
   if (h.part === 'head') floatText(ch.pts[0].x, ch.pts[0].y - 46, '¡A la cabeza!', '#ffd166', true);
   ch.damage(dmg);
   if (ch.dead) {
@@ -183,7 +185,7 @@ function updArrow(ar) {
         ar.state = 'world';
         ar.t = 0;
         ar.ang = Math.atan2(ar.vy, ar.vx);
-        burst(ar.x, ar.y, '#9a8f80', 5, 3);
+        burst(ar.x, ar.y, '#b5a392', 8, 4, true);
         SFX.wood();
         return;
       }

@@ -5,7 +5,12 @@ import { rand } from './utils.js';
 function floatText(x, y, txt, c, big) {
   S.texts.push({ x, y, txt, c: c || '#fff', life: 70, big });
 }
-function burst(x, y, c, n, sp) {
+function impact(strength, stop = 0) {
+  if (S.reduced) return;
+  S.shake = Math.max(S.shake, strength);
+  S.hitStop = Math.max(S.hitStop, stop);
+}
+function burst(x, y, c, n, sp, chip = false) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2,
       v = rand(1, sp || 5);
@@ -19,6 +24,7 @@ function burst(x, y, c, n, sp) {
       c,
       r: rand(1.5, 3.5),
       g: 0.2,
+      chip,
     });
   }
 }
@@ -38,4 +44,4 @@ function feathers(x, y) {
     });
 }
 
-export { floatText, burst, feathers };
+export { floatText, burst, feathers, impact };

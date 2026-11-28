@@ -3,7 +3,7 @@ import { clamp } from './utils.js';
 import { audio } from './audio.js';
 import { S, ammo, AMMO } from './state.js';
 import { shoot } from './combat.js';
-import { renderAmmo } from './ui.js';
+import { renderAmmo, togglePause } from './ui.js';
 
 /* ---------- Controles ---------- */
 const keys = {};
@@ -15,7 +15,7 @@ function toWorld(e) {
 cv.addEventListener('pointerdown', (e) => {
   audio();
   if (e.button !== 0) return;
-  if (S.state !== 'play' || S.mode !== 'campaign') return;
+  if (ptr.down || S.state !== 'play' || S.mode !== 'campaign') return;
   const p = toWorld(e);
   ptr.down = true;
   ptr.id = e.pointerId;
@@ -34,9 +34,16 @@ cv.addEventListener('pointermove', (e) => {
 });
 function release(e) {
   if (!ptr.down || e.pointerId !== ptr.id) return;
-  ptr.down = false;
   const pl = S.chars[0];
+  if (pl && e.type === 'pointerup') {
+    const p = toWorld(e);
+    ptr.x = p.x;
+    ptr.y = p.y;
+    updPlayerMouse(pl);
+  }
+  ptr.down = false;
   if (
+    e.type === 'pointerup' &&
     S.state === 'play' &&
     S.mode === 'campaign' &&
     pl &&
@@ -68,6 +75,16 @@ addEventListener('mouseup', (e) => {
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keydown', (e) => {
+  if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyP')) {
+    if (S.state === 'play' || S.state === 'paused') {
+      e.preventDefault();
+      togglePause();
+      clearInput();
+    }
+    return;
+  }
+  if (S.state !== 'play') return;
+  if (e.code === 'Space' && e.target instanceof Element && e.target.closest('button, input, select')) return;
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (S.state === 'play' && S.mode === 'campaign') {
@@ -81,16 +98,22 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
-addEventListener('blur', () => {
+function clearInput() {
   for (const k in keys) keys[k] = false;
   ptr.rmb = false;
-});
+  ptr.down = false;
+  ptr.touchShield = false;
+  for (const ch of S.chars) ch.draw = ch.pending = ch.charge = 0;
+}
+addEventListener('blur', clearInput);
+document.getElementById('menuBtn').addEventListener('click', clearInput);
 const shieldBtn = document.getElementById('shieldBtn');
 shieldBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  shieldBtn.setPointerCapture(e.pointerId);
   ptr.touchShield = true;
 });
-['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) =>
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) =>
   shieldBtn.addEventListener(ev, () => {
     ptr.touchShield = false;
   }),
