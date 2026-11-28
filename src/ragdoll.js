@@ -1,24 +1,12 @@
-import { GROUND } from './config.js';
-import { AI, FIRE, PLAYER, STAMINA } from './balance.js';
-import { rand, segDist } from './utils.js';
+import { AI, FIRE, HIT_ZONES, PHYSICS, PLAYER, STAMINA } from './balance.js';
+import { rand } from './utils.js';
 import { S } from './state.js';
 import { floatText, impact } from './effects.js';
 import { onDeath } from './game.js';
+import { BONES } from './skeleton.js';
+import { refreshMass, stepBody } from './verlet.js';
 
 /* ---------- Muñeco de trapo ---------- */
-// 0 cabeza 1 cuello 2 pelvis 3 codoF 4 manoF 5 codoB 6 manoB 7 rodillaA 8 pieA 9 rodillaB 10 pieB
-const BONES = [
-  [1, 0, 'head'],
-  [1, 2, 'torso'],
-  [1, 3, 'arm'],
-  [3, 4, 'arm'],
-  [1, 5, 'arm'],
-  [5, 6, 'arm'],
-  [2, 7, 'leg'],
-  [7, 8, 'leg'],
-  [2, 9, 'leg'],
-  [9, 10, 'leg'],
-];
 class Char {
   constructor(o) {
     Object.assign(this, o);
@@ -40,12 +28,13 @@ class Char {
     this.dodgeT = 0;
     this.dodgeCool = 0;
     this.dodgeDx = 0;
+    this.injuries = { head: 0, torso: 0, arm: 0, leg: 0 };
     this.helmetMax = this.helmet;
     this.chestMax = this.chest;
     this.shieldMax = this.shieldHp;
-    const s = this.s;
-    this.len = [13 * s, 34 * s, 16 * s, 16 * s, 16 * s, 16 * s, 22 * s, 22 * s, 22 * s, 22 * s];
+    this.len = PHYSICS.lengths.map((len) => len * this.s);
     this.pts = this.targets().map((p) => ({ x: p.x, y: p.y, px: p.x, py: p.y }));
+    refreshMass(this);
     this.ai = {
       t: rand(...AI.initialWait),
       shots: 0,
@@ -60,7 +49,26 @@ class Char {
     };
   }
   get aim() {
-    return this.face === 1 ? this.aimL : Math.PI - this.aimL;
+    return this.face === 1 ? this.aimLocal : Math.PI - this.aimLocal;
+  }
+  get aimLocal() {
+    return this.aimL + (this.injuries.arm > 0 ? Math.sin(S.t * 0.28) * HIT_ZONES.arm.sway : 0);
+  }
+  get stunned() {
+    return this.injuries.head > 0;
+  }
+  get chargeRate() {
+    return this.injuries.arm > 0 ? HIT_ZONES.arm.charge : 1;
+  }
+  get dodgeScale() {
+    return this.injuries.leg > 0 ? HIT_ZONES.leg.dodge : 1;
+  }
+  injure(region, x, y) {
+    if (this.dead) return;
+    const wound = HIT_ZONES[region];
+    if (!this.injuries[region]) floatText(x, y - 22, wound.text, '#ffce90', true);
+    this.injuries[region] = wound.ticks;
+    if (region === 'head') this.draw = this.pending = this.charge = 0;
   }
   targets() {
     const s = this.s,
@@ -68,8 +76,9 @@ class Char {
       X = this.x,
       Y = this.y;
     const P = (lx, ly) => ({ x: X + lx * f * s, y: Y + ly * s });
-    const ca = Math.cos(this.aimL),
-      sa = Math.sin(this.aimL),
+    const aim = this.aimLocal;
+    const ca = Math.cos(aim),
+      sa = Math.sin(aim),
       sh = -74;
     let elF, haF, elB, haB;
     if (this.shield) {
@@ -84,49 +93,18 @@ class Char {
       haB = P(-1 + ca * d, sh + sa * d);
       elB = P(-1 + ca * d * 0.5 - 8, sh + sa * d * 0.5 - 6);
     }
-    return [P(1, -91), P(-1, -78), P(0, -44), elF, haF, elB, haB, P(-7, -22), P(-11, 0), P(8, -22), P(12, 0)];
+    return [P(1, -88), P(-1, -75), P(0, -41), elF, haF, elB, haB, P(-8, -20), P(-11, 0), P(9, -20), P(12, 0)];
   }
-  step() {
+  step(solids) {
     if (this.dodgeCool > 0) this.dodgeCool--;
     if (!this.dead && this.dodgeT > 0) {
       this.x += this.dodgeDx;
       this.dodgeT--;
     }
-    const damp = this.dead ? 0.995 : 0.92;
-    for (const p of this.pts) {
-      const vx = (p.x - p.px) * damp,
-        vy = (p.y - p.py) * damp;
-      p.px = p.x;
-      p.py = p.y;
-      p.x += vx;
-      p.y += vy + 0.45;
-    }
-    if (!this.dead) {
-      this.muscle = Math.min(1, this.muscle + 0.022);
-      const T = this.targets(),
-        m = this.muscle;
-      for (let i = 0; i < 11; i++) {
-        const foot = i === 8 || i === 10;
-        const k = foot ? 0.6 * Math.max(m, 0.55) : (i >= 3 && i <= 6 ? 0.35 : 0.22) * m;
-        const p = this.pts[i];
-        p.x += (T[i].x - p.x) * k;
-        p.y += (T[i].y - p.y) * k;
-      }
-    }
-    for (let it = 0; it < 5; it++)
-      BONES.forEach((b, bi) => {
-        const a = this.pts[b[0]],
-          c = this.pts[b[1]];
-        const dx = c.x - a.x,
-          dy = c.y - a.y,
-          d = Math.hypot(dx, dy) || 0.001,
-          df = ((d - this.len[bi]) / d) * 0.5;
-        a.x += dx * df;
-        a.y += dy * df;
-        c.x -= dx * df;
-        c.y -= dy * df;
-      });
-    for (const p of this.pts) collidePoint(p);
+    if (!this.dead) this.muscle = Math.min(1, this.muscle + 0.022);
+    const support = this.muscle * (this.injuries.torso > 0 ? HIT_ZONES.torso.support : 1);
+    stepBody(this, this.dead ? null : this.targets(), solids, support);
+    for (const part in this.injuries) if (this.injuries[part] > 0) this.injuries[part]--;
     if (this.flash > 0) this.flash--;
     this.hpShown += (this.hp - this.hpShown) * 0.1;
     if (this.cool > 0) this.cool--;
@@ -164,21 +142,6 @@ class Char {
       if (this.tired && this.stam > STAMINA.ready) this.tired = false;
     }
   }
-  hitTest(x, y) {
-    const s = this.s,
-      P = this.pts;
-    if (this.shield && this.shieldHp > 0) {
-      const h = P[4];
-      if (Math.hypot(x - h.x, y - (h.y + 4 * s)) < 19 * s) return { part: 'shield', bi: 3 };
-    }
-    if (Math.hypot(x - P[0].x, y - P[0].y) < 11 * s) return { part: 'head', bi: 0 };
-    for (let bi = 1; bi < BONES.length; bi++) {
-      const b = BONES[bi],
-        r = (bi === 1 ? 10 : 5.5) * s;
-      if (segDist(x, y, P[b[0]], P[b[1]]) < r) return { part: b[2], bi };
-    }
-    return null;
-  }
   damage(n) {
     if (this.dead) return;
     this.hp -= n;
@@ -191,35 +154,6 @@ class Char {
       this.muscle = 0;
       this.draw = 0;
       onDeath(this);
-    }
-  }
-}
-function collidePoint(p) {
-  if (p.y > GROUND) {
-    const vy = p.y - p.py;
-    p.y = GROUND;
-    p.py = p.y + vy * 0.25;
-    const vx = p.x - p.px;
-    p.px = p.x - vx * 0.7;
-  }
-  for (const t of S.towers) {
-    if (p.x > t.x && p.x < t.x + t.w && p.y > t.y) {
-      const dl = p.x - t.x,
-        dr = t.x + t.w - p.x,
-        dt = p.y - t.y;
-      if (dt < dl && dt < dr) {
-        const vy = p.y - p.py;
-        p.y = t.y;
-        p.py = p.y + vy * 0.25;
-        const vx = p.x - p.px;
-        p.px = p.x - vx * 0.7;
-      } else if (dl < dr) {
-        p.x = t.x;
-        p.px = p.x;
-      } else {
-        p.x = t.x + t.w;
-        p.px = p.x;
-      }
     }
   }
 }

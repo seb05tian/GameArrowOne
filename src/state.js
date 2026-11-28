@@ -7,6 +7,7 @@ const settings = progress.settings;
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const S = {
   mode: 'menu',
+  training: null,
   cur: 'normal',
   state: 'menu',
   wave: 1,
@@ -42,6 +43,7 @@ const S = {
   windKnow: AI.windKnowledge,
   shieldSkill: AI.shieldChance,
 };
+const usesBowControls = () => S.mode === 'campaign' || S.mode === 'training';
 function applyMotion() {
   S.reduced = settings.motion ?? motionPreference.matches;
   document.documentElement.classList.toggle('reduce-effects', S.reduced);
@@ -65,4 +67,4 @@ const AMMO = [
   ['triple', 'Triple'],
 ];
 
-export { S, up, ammo, AMMO, progress, settings, applyMotion };
+export { S, up, ammo, AMMO, progress, settings, applyMotion, usesBowControls };

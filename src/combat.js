@@ -1,11 +1,15 @@
 import { W, H, GROUND, G } from './config.js';
-import { ARROW, FIELD, FIRE } from './balance.js';
+import { ARROW, FIELD, FIRE, HIT_ZONES, PHYSICS } from './balance.js';
 import { rand } from './utils.js';
 import { S } from './state.js';
 import { SFX } from './audio.js';
-import { BONES } from './ragdoll.js';
+import { BONES } from './skeleton.js';
 import { floatText, burst, feathers, impact } from './effects.js';
 import { hitField, ignite } from './field.js';
+import { castCircle } from './geometry.js';
+import { firstImpact } from './projectile-contact.js';
+import { solidsFor } from './world-collision.js';
+import { push, pushBone, refreshMass } from './verlet.js';
 
 /* ---------- Disparo ---------- */
 const speedOf = (p, type) =>
@@ -16,6 +20,7 @@ const speedOf = (p, type) =>
       : ARROW.speed + p * ARROW.power;
 const gravityOf = (type) => (type === 'bolt' ? ARROW.boltGravity : type === 'pot' ? ARROW.potGravity : G);
 function shoot(ch, power, type) {
+  if (ch.dead || ch.stunned) return false;
   const sp = speedOf(power, type),
     h = ch.pts[4];
   const mk = (a) => {
@@ -41,7 +46,9 @@ function shoot(ch, power, type) {
   if (type === 'bolt') SFX.bolt();
   else if (type === 'pot') SFX.throwPot();
   else SFX.twang();
+  push(h, -Math.cos(a), -Math.sin(a), 1.4 * power);
   ch.cool = ARROW.cool;
+  return true;
 }
 function stickArrow(ar, ch, bi) {
   const b = BONES[bi],
@@ -82,33 +89,29 @@ function armorDebris(ch, kind, ar) {
     kind,
     x: p.x,
     y: p.y,
-    vx: ar.vx * 0.25 + rand(-1, 1),
+    vx: Math.max(-18, Math.min(18, ar.vx * 0.25)) + rand(-1, 1),
     vy: -rand(4, 7),
-    a: 0,
+    a: Math.atan2(p.y - ch.pts[2].y, p.x - ch.pts[2].x) + Math.PI / 2,
     va: rand(-0.3, 0.3),
     life: 420,
     s: ch.s,
     boss: ch.boss,
+    look: ch.look,
+    face: ch.face,
     color: ch.color,
     accent: ch.accent,
   });
+  refreshMass(ch);
 }
 function arrowHitChar(ar, ch, h) {
-  const kick = (f) => {
-    const b = BONES[h.bi];
-    for (const i of [b[0], b[1]]) {
-      const p = ch.pts[i];
-      p.px -= ar.vx * f;
-      p.py -= ar.vy * f;
-    }
-  };
+  const kick = (f) => pushBone(ch, h, ar.x, ar.y, ar.vx, ar.vy, f);
   if (ch.dead) {
     stickArrow(ar, ch, h.bi);
     kick(0.6);
     SFX.thunk();
     return;
   }
-  const sp = Math.hypot(ar.vx, ar.vy),
+  const sp = Math.min(PHYSICS.maxImpactSpeed, Math.hypot(ar.vx, ar.vy)),
     pierce = ar.type === 'pierce';
   let base = (ARROW.baseDamage + sp * ARROW.speedDamage) * ar.owner.dmgMult;
   if (ar.type === 'bolt') base *= ARROW.boltDamage;
@@ -152,26 +155,22 @@ function arrowHitChar(ar, ch, h) {
     }
     base *= ARROW.pierceDamage;
   }
-  const mult = h.part === 'head' ? ARROW.head : h.part === 'torso' ? 1 : ARROW.limb,
-    dmg = Math.round(base * mult);
+  const zone = HIT_ZONES[h.part];
+  const dmg = Math.round(base * zone.damage);
   stickArrow(ar, ch, h.bi);
-  kick(0.45);
-  ch.muscle = h.part === 'head' ? 0 : 0.2;
+  kick(zone.impulse);
+  ch.muscle = Math.min(ch.muscle, h.part === 'torso' ? 0.38 : 0.55);
   SFX.thunk();
   if (ar.type === 'fire') {
     ch.burn = FIRE.duration;
     SFX.fire();
   }
   floatText(ar.x, ar.y - 14, '−' + dmg, h.part === 'head' ? '#ffd166' : '#fff', dmg >= 40);
-  if (h.part === 'head') floatText(ch.pts[0].x, ch.pts[0].y - 46, '¡A la cabeza!', '#ffd166', true);
   ch.damage(dmg);
   if (ch.dead) {
-    kick(1.1);
-    for (const p of ch.pts) {
-      p.px -= ar.vx * 0.25;
-      p.py -= ar.vy * 0.15 + 3;
-    }
-  }
+    kick(zone.impulse * 0.36);
+    push(ch.pts[2], ar.vx, ar.vy - 9, 0.3);
+  } else ch.injure(h.part, ar.x, ar.y);
 }
 function breakPot(ar) {
   ar.state = 'gone';
@@ -191,7 +190,7 @@ function breakPot(ar) {
     floatText(torso.x, torso.y - 29, '−' + damage, '#ffad62', true);
   }
 }
-function updArrow(ar) {
+function updArrow(ar, solids) {
   if (ar.state === 'world') {
     if (ar.field?.spent || ++ar.t > 900) ar.state = 'gone';
     return;
@@ -200,66 +199,33 @@ function updArrow(ar) {
   ar.t++;
   ar.vx += S.wind;
   ar.vy += gravityOf(ar.type);
-  const n = Math.ceil(Math.hypot(ar.vx, ar.vy) / 5);
-  for (let i = 0; i < n; i++) {
-    ar.x += ar.vx / n;
-    ar.y += ar.vy / n;
-    for (const r of S.ravens) if (!r.dead && Math.hypot(ar.x - r.x, ar.y - r.y) < 19) hitRaven(r);
-    for (const bag of S.bags) {
-      if (!bag.claimed && !ar.owner.dead && Math.hypot(ar.x - bag.x, ar.y - bag.y) <= bag.radius + 5) {
-        collect(bag, ar.owner);
-        if (ar.type === 'pot') breakPot(ar);
-        else ar.state = 'gone';
-        return;
-      }
-    }
-    const field = hitField(ar);
-    if (field) {
-      if (ar.type === 'pot') breakPot(ar);
-      else if (field.kind === 'wood' && !field.spent) {
-        ar.state = 'world';
-        ar.field = field;
-        ar.t = 0;
-        ar.ang = Math.atan2(ar.vy, ar.vx);
-      } else ar.state = 'gone';
-      return;
-    }
-    for (const ch of S.chars) {
-      if (ch.face === ar.owner.face) continue;
-      const h = ch.hitTest(ar.x, ar.y);
-      if (h) {
-        if (ar.type === 'pot') breakPot(ar);
-        else arrowHitChar(ar, ch, h);
-        return;
-      }
-    }
-    for (const t of S.towers)
-      if (ar.x > t.x && ar.x < t.x + t.w && ar.y > t.y) {
-        if (ar.type === 'pot') {
-          breakPot(ar);
-          return;
-        }
-        ar.state = 'world';
-        ar.t = 0;
-        ar.ang = Math.atan2(ar.vy, ar.vx);
-        burst(ar.x, ar.y, '#b5a392', 8, 4, true);
-        SFX.stone();
-        return;
-      }
-    if (ar.y > GROUND) {
-      if (ar.type === 'pot') {
-        breakPot(ar);
-        return;
-      }
-      ar.y = GROUND + 3;
+  ar.ang = Math.atan2(ar.vy, ar.vx);
+  const ray = { x: ar.x, y: ar.y, dx: ar.vx, dy: ar.vy };
+  let hit = firstImpact(ray, S, solids ?? solidsFor(S.towers, S.field), ar.owner, ar.type);
+  if (S.ravens.length) hit = interceptRavens(ray, hit, ar.owner);
+  const distance = hit?.t ?? 1;
+  ar.x += ray.dx * distance;
+  ar.y += ray.dy * distance;
+
+  if (hit) {
+    if (S.training) S.training.contact = { x: ar.x, y: ar.y, t: S.t, part: hit.part, kind: hit.kind };
+    if (hit.kind === 'field') hitField(hit.prop, ar);
+    if (hit.kind === 'bag') collect(hit.bag, ar.owner);
+    if (ar.type === 'pot') breakPot(ar);
+    else if (hit.kind === 'body') arrowHitChar(ar, hit.ch, hit);
+    else if (hit.kind === 'field' && hit.prop.kind === 'wood' && !hit.prop.spent) {
+      ar.state = 'world';
+      ar.field = hit.prop;
+      ar.t = 0;
+    } else if (hit.kind === 'stone' || hit.kind === 'ground') {
       ar.state = 'world';
       ar.t = 0;
-      ar.ang = Math.atan2(ar.vy, ar.vx);
-      burst(ar.x, GROUND, '#7a6a48', 5, 2);
-      return;
-    }
+      const stone = hit.kind === 'stone';
+      burst(ar.x, ar.y, stone ? '#b5a392' : '#7a6a48', stone ? 8 : 5, stone ? 4 : 2, stone);
+      if (stone) SFX.stone();
+    } else ar.state = 'gone';
+    return;
   }
-  ar.ang = Math.atan2(ar.vy, ar.vx);
   if (ar.type === 'fire' && S.t % 2 === 0)
     S.parts.push({
       x: ar.x,
@@ -290,8 +256,31 @@ function spawnRaven() {
     bag: r < 0.45 ? 'pan' : r < 0.75 ? 'pocion' : 'oro',
   });
 }
+function interceptRavens(ray, hit, owner) {
+  const contacts = S.ravens
+    .filter((r) => !r.dead)
+    .map((r) => ({ raven: r, t: castCircle(ray, r.x, r.y, 19) }))
+    .filter(({ t }) => t <= (hit?.t ?? 1))
+    .sort((a, b) => a.t - b.t);
+  for (const { raven, t } of contacts) {
+    if (t > (hit?.t ?? 1)) break;
+    const bag = hitRaven(raven);
+    if (owner.dead) continue;
+    const rest = {
+      x: ray.x + t * ray.dx,
+      y: ray.y + t * ray.dy,
+      dx: (1 - t) * ray.dx,
+      dy: (1 - t) * ray.dy,
+    };
+    const u = castCircle(rest, bag.x, bag.y, bag.radius + 5);
+    if (u === Infinity) continue;
+    const enter = t + (1 - t) * u;
+    if (enter < (hit?.t ?? Infinity)) hit = { kind: 'bag', bag, t: enter };
+  }
+  return hit;
+}
 function hitRaven(r) {
-  S.bags.push({
+  const bag = {
     x: r.x,
     y: r.y + 22,
     vx: r.vx * 0.76,
@@ -301,12 +290,14 @@ function hitRaven(r) {
     life: FIELD.bagLife,
     rest: false,
     claimed: false,
-  });
+  };
+  S.bags.push(bag);
   r.dead = true;
   r.vx *= 0.3;
   r.vy = -2;
   SFX.caw();
   feathers(r.x, r.y);
+  return bag;
 }
 function collect(bag, o) {
   bag.claimed = true;

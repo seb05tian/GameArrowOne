@@ -18,8 +18,6 @@ const ARROW = {
   cool: 20,
   baseDamage: 14,
   speedDamage: 1.4,
-  head: 2.2,
-  limb: 0.6,
   armorChip: 0.15,
   pierceDamage: 0.8,
   pierceWear: 2,
@@ -33,6 +31,29 @@ const ARROW = {
   potRadius: 82,
   potDamage: 33,
   potWoodDamage: 45,
+};
+// Los tiempos de lesión están en pasos de 1/60 s y los radios en píxeles del mundo a escala 1.
+const HIT_ZONES = {
+  head: { radius: 11, damage: 2.2, ticks: 30, impulse: 0.62, text: 'Aturdimiento' },
+  torso: { radius: 10, damage: 1, ticks: 42, impulse: 0.48, support: 0.55, text: 'Inestable' },
+  arm: { radius: 5.5, damage: 0.6, ticks: 90, impulse: 0.36, charge: 0.72, sway: 0.035, text: 'Pulso débil' },
+  leg: { radius: 5.5, damage: 0.6, ticks: 100, impulse: 0.4, dodge: 0.55, text: 'Paso corto' },
+};
+const PHYSICS = {
+  lengths: [13, 34, 16, 16, 16, 16, 22, 22, 22, 22],
+  masses: [1.05, 1.55, 2.1, 0.62, 0.48, 0.62, 0.48, 1.15, 0.68, 1.15, 0.68],
+  gearMass: { helmet: 0.35, chest: 0.6, shield: 0.18 },
+  bend: { neck: 0.96, elbow: 2.58, knee: 2.14 },
+  gravity: 0.42,
+  livingDrag: 0.86,
+  fallingDrag: 0.965,
+  maxSpeed: 38,
+  maxImpulseSpeed: 26,
+  maxImpactSpeed: 66,
+  floorFriction: 0.58,
+  bounce: 0.16,
+  iterations: 7,
+  shieldRadius: 19,
 };
 const STAMINA = { shield: 0.42, recover: 0.26, ready: 25, dodge: 22, distance: 42, ticks: 8, cooldown: 65 };
 const FIRE = { duration: 180, tick: 30, damage: 4 };
@@ -207,6 +228,8 @@ export {
   SHOP_COSTS,
   WIND,
   ARROW,
+  HIT_ZONES,
+  PHYSICS,
   STAMINA,
   FIRE,
   FIELD,

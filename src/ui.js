@@ -145,6 +145,8 @@ function campaignMap(back = menu) {
   on('bBack', back);
 }
 function menu() {
+  S.training?.close();
+  S.training = null;
   resetWorld();
   S.chars = [];
   S.towers = [];
@@ -183,6 +185,7 @@ function controls() {
       'o con las flechas táctiles. Cada paso consume ' +
       STAMINA.dodge +
       ' de estamina.</p>' +
+      '<p>Los golpes en la cabeza aturden. Los de torso desestabilizan, los de brazo dificultan tensar y los de pierna acortan el paso. Los efectos desaparecen solos.</p>' +
       '<p><b>Duelo y cooperativo.</b> J1 apunta con <kbd>W</kbd>/<kbd>S</kbd>, tensa con <kbd>Mayús izq.</kbd> y se cubre con <kbd>A</kbd>. ' +
       'J2 usa <kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>Mayús der.</kbd> y <kbd>→</kbd>. Suelta Mayús para disparar.</p>' +
       '<p><kbd>Esc</kbd> o <kbd>P</kbd> abre la pausa. Dispara a las bolsas de los cuervos para recogerlas antes de que caigan.</p>' +
@@ -247,7 +250,9 @@ function pause() {
   showOv(
     '<div class="panel pause"><h2>En pausa</h2>' +
       '<button class="btn" id="bResume">Continuar</button><button class="btn alt" id="bMenu">Salir al menú</button>' +
-      '<div class="secondary"><button id="bControls">Controles</button><button id="bSettings">Ajustes</button></div></div>',
+      '<div class="secondary"><button id="bControls">Controles</button>' +
+      (S.training ? '' : '<button id="bSettings">Ajustes</button>') +
+      '</div></div>',
   );
   on('bResume', togglePause);
   on('bMenu', menu);
@@ -270,6 +275,7 @@ function showOv(h) {
   ov.innerHTML = h;
   ov.classList.remove('hidden');
   for (const id of hudControls) document.getElementById(id).inert = true;
+  S.training?.setInactive(true);
   const b = ov.querySelector('.btn');
   if (b) b.focus({ preventScroll: true });
 }
@@ -277,6 +283,7 @@ function hideOv() {
   ov.classList.add('hidden');
   ov.innerHTML = '';
   for (const id of hudControls) document.getElementById(id).inert = false;
+  S.training?.setInactive(false);
   document.getElementById('c').focus({ preventScroll: true });
 }
 function on(id, f) {
@@ -293,8 +300,9 @@ function show(id, v) {
 const ammoEl = document.getElementById('ammo');
 function renderAmmo() {
   const focused = ammoEl.contains(document.activeElement);
-  ammoEl.innerHTML = AMMO.map(
-    ([k, n], i) =>
+  ammoEl.innerHTML = AMMO.map(([k, n], i) => {
+    const count = S.training ? Infinity : ammo[k];
+    return (
       '<button data-a="' +
       k +
       '" aria-pressed="' +
@@ -302,20 +310,21 @@ function renderAmmo() {
       '" class="' +
       (S.cur === k ? 'on' : '') +
       '" ' +
-      (ammo[k] > 0 ? '' : 'disabled') +
+      (count > 0 ? '' : 'disabled') +
       '>' +
       n +
       ' <b>' +
-      (ammo[k] === Infinity ? '∞' : ammo[k]) +
+      (count === Infinity ? '∞' : count) +
       '</b><small>' +
       (i + 1) +
-      '</small></button>',
-  ).join('');
+      '</small></button>'
+    );
+  }).join('');
   if (focused) ammoEl.querySelector('[data-a="' + S.cur + '"]').focus({ preventScroll: true });
 }
 ammoEl.addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (b && ammo[b.dataset.a] > 0) {
+  if (b && (S.training || ammo[b.dataset.a] > 0)) {
     S.cur = b.dataset.a;
     if (e.detail > 0) b.blur();
     renderAmmo();

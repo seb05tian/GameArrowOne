@@ -2,7 +2,7 @@ import { cv, scale } from './canvas.js';
 import { STAMINA } from './balance.js';
 import { clamp } from './utils.js';
 import { audio } from './audio.js';
-import { S, ammo, AMMO } from './state.js';
+import { S, ammo, AMMO, usesBowControls } from './state.js';
 import { shoot } from './combat.js';
 import { renderAmmo, togglePause } from './ui.js';
 
@@ -17,7 +17,7 @@ function toWorld(e) {
 cv.addEventListener('pointerdown', (e) => {
   audio();
   if (e.button !== 0) return;
-  if (ptr.down || S.state !== 'play' || S.mode !== 'campaign') return;
+  if (ptr.down || S.state !== 'play' || !usesBowControls() || S.chars[0]?.dead) return;
   const p = toWorld(e);
   ptr.down = true;
   ptr.id = e.pointerId;
@@ -47,13 +47,13 @@ function release(e) {
   if (
     e.type === 'pointerup' &&
     S.state === 'play' &&
-    S.mode === 'campaign' &&
+    usesBowControls() &&
     pl &&
     !pl.dead &&
     !pl.shield &&
     pl.cool <= 0 &&
     pl.pending > 0.08 &&
-    ammo[S.cur] > 0
+    (S.mode === 'training' || ammo[S.cur] > 0)
   ) {
     fireCampaign(pl, pl.pending);
   }
@@ -64,6 +64,7 @@ function release(e) {
 }
 cv.addEventListener('pointerup', release);
 cv.addEventListener('pointercancel', release);
+cv.addEventListener('lostpointercapture', release);
 addEventListener('mousedown', (e) => {
   if (e.button === 2) ptr.rmb = true;
 });
@@ -72,6 +73,7 @@ addEventListener('mouseup', (e) => {
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' && e.target instanceof Element && e.target.closest('input, select')) return;
   if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyP')) {
     if (S.state === 'play' || S.state === 'paused') {
       e.preventDefault();
@@ -81,30 +83,35 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (S.state !== 'play') return;
-  if (e.code === 'Space' && e.target instanceof Element && e.target.closest('button, input, select')) return;
+  if (e.code === 'Space' && e.target instanceof Element && e.target.closest('button, summary')) return;
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (S.state === 'play' && S.mode === 'campaign') {
+  if (usesBowControls()) {
     if (!e.repeat && (e.code === 'KeyA' || e.code === 'KeyD')) dodge(e.code === 'KeyA' ? -1 : 1);
     const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
-    if (i >= 0 && ammo[AMMO[i][0]] > 0) {
+    if (i >= 0 && !S.chars[0].kind && (S.mode === 'training' || ammo[AMMO[i][0]] > 0)) {
       S.cur = AMMO[i][0];
       renderAmmo();
     }
   }
 });
+function selectedProjectile(pl) {
+  if (pl.kind === 'crossbow') return 'bolt';
+  if (pl.kind === 'potter') return 'pot';
+  return S.cur;
+}
 function fireCampaign(pl, power) {
-  shoot(pl, power, S.cur);
-  if (S.cur === 'normal') return;
+  if (!shoot(pl, power, selectedProjectile(pl))) return;
+  if (S.mode !== 'campaign' || S.cur === 'normal') return;
   ammo[S.cur]--;
   if (ammo[S.cur] <= 0) S.cur = 'normal';
   renderAmmo();
 }
 function dodge(dir) {
   const pl = S.chars[0];
-  if (S.state !== 'play' || S.mode !== 'campaign' || pl.dead || pl.dodgeCool > 0 || pl.stam < STAMINA.dodge) return;
+  if (S.state !== 'play' || !usesBowControls() || pl.dead || pl.dodgeCool > 0 || pl.stam < STAMINA.dodge) return;
   const t = pl.tower;
-  const dest = clamp(pl.x + dir * STAMINA.distance, t.x + 22, t.x + t.w - 54);
+  const dest = clamp(pl.x + dir * STAMINA.distance * pl.dodgeScale, t.x + 22, t.x + t.w - 54);
   if (Math.abs(dest - pl.x) < 3) return;
   pl.dodgeT = STAMINA.ticks;
   pl.dodgeDx = (dest - pl.x) / pl.dodgeT;
@@ -141,7 +148,7 @@ function updPlayerMouse(pl) {
   if (pl.dead) return;
   const want = ptr.rmb || keys.Space || ptr.touchShield;
   pl.shield = want && !pl.tired && pl.stam > 0;
-  if (pl.shield) {
+  if (pl.shield || pl.stunned) {
     pl.draw = 0;
     pl.pending = 0;
     pl.charge = 0;
@@ -167,13 +174,13 @@ function updPlayerKeys(pl, k, campaign = false) {
   if (keys[k.up]) pl.aimL = clamp(pl.aimL - 0.025, -1.45, 0.6);
   if (keys[k.down]) pl.aimL = clamp(pl.aimL + 0.025, -1.45, 0.6);
   if (!campaign) pl.shield = !!keys[k.shield] && !pl.tired && pl.stam > 0;
-  if (pl.shield) {
+  if (pl.shield || pl.stunned) {
     pl.charge = 0;
     pl.draw = 0;
     return;
   }
   if (keys[k.fire] && pl.cool <= 0) {
-    pl.charge = Math.min(1, pl.charge + 1 / 70);
+    pl.charge = Math.min(1, pl.charge + pl.chargeRate / 70);
     pl.draw = pl.charge;
   } else if (pl.charge > 0) {
     if (pl.charge > 0.08) {
@@ -185,4 +192,4 @@ function updPlayerKeys(pl, k, campaign = false) {
   }
 }
 
-export { ptr, updPlayerMouse, updPlayerKeys, clearInput };
+export { ptr, updPlayerMouse, updPlayerKeys, clearInput, selectedProjectile };

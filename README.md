@@ -23,6 +23,8 @@ node --test       # pruebas del progreso y las estrellas
 > Abre `http://localhost:5199` después de iniciar Vite.
 > La carpeta `dist/` sí se puede subir tal cual a cualquier hosting estático (itch.io, GitHub Pages, Netlify).
 
+En desarrollo, abre `http://localhost:5199/?entrenamiento` para probar el combate con equipo y condiciones configurables. El panel incluye un impacto dirigido por zona y vistas de colisiones, articulaciones, trayectoria y rendimiento. El informe de la etapa describe las pruebas y los parámetros. [Etapa A](docs/etapa-a.md)
+
 ## Estructura
 
 ```

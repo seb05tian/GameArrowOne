@@ -22,15 +22,21 @@ function loop(now) {
     if (S.defeated) S.zoom += (1 - S.zoom) * (1 - Math.exp(-dt * 3.4));
   }
   let n = 0;
+  const monitor = S.training?.monitor();
+  const simStart = monitor ? performance.now() : 0;
   while (!paused && S.hitStop === 0 && acc >= 1 / 60 && n < 5) {
     step();
     acc -= 1 / 60;
     n++;
   }
   if (n >= 5) acc = 0;
+  if (monitor) S.training.frame(now, performance.now() - simStart, n);
   render();
   syncAudio();
   requestAnimationFrame(loop);
 }
 menu();
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('entrenamiento')) {
+  import('./training.js').then(({ openTraining }) => openTraining());
+}
 requestAnimationFrame(loop);

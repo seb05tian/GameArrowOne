@@ -1,11 +1,11 @@
-import { W, H, GROUND, G, WMAX } from './config.js';
-import { FIELD } from './balance.js';
+import { W, H, GROUND, WMAX } from './config.js';
+import { FIELD, HIT_ZONES } from './balance.js';
 import { ctx, scale, dpr } from './canvas.js';
 import { rand } from './utils.js';
 import { S } from './state.js';
 import { BONES } from './ragdoll.js';
-import { ptr } from './input.js';
-import { speedOf } from './combat.js';
+import { ptr, selectedProjectile } from './input.js';
+import { gravityOf, speedOf } from './combat.js';
 import { makeTowers } from './game.js';
 
 /* ---------- Fondo pre-calculado ---------- */
@@ -626,7 +626,7 @@ function drawChar(ch) {
     ctx.stroke();
     if (ch.draw > 0.05 && !ch.dead) {
       const a = Math.atan2(P[4].y - P[6].y, P[4].x - P[6].x);
-      const type = ch.ctrl === 'mouse' ? S.cur : ch.ai && ch.ctrl === 'ai' ? ch.ai.type : 'normal';
+      const type = ch.ctrl === 'mouse' ? selectedProjectile(ch) : ch.ctrl === 'ai' ? ch.ai.type : 'normal';
       arrowShape(P[6].x + Math.cos(a) * 34, P[6].y + Math.sin(a) * 34, a, type);
     }
   } else
@@ -757,7 +757,7 @@ function drawDebris(d) {
     ctx.restore();
     ctx.save();
     ctx.globalAlpha = al;
-    helm(d.x, d.y - 10 * d.s, d.a, d.s, d.boss, true, 1);
+    helm(d.x, d.y - 10 * d.s, d.a, d.s, d.boss, true, d.face, d.look);
     ctx.restore();
     return;
   }
@@ -815,7 +815,12 @@ function bars(ch, x, right) {
   if (ch.chestMax) arm.push('Peto ' + '●'.repeat(ch.chest) + '○'.repeat(ch.chestMax - ch.chest));
   if (isFinite(ch.shieldMax) && ch.shieldMax)
     arm.push('Escudo ' + '●'.repeat(ch.shieldHp) + '○'.repeat(ch.shieldMax - ch.shieldHp));
-  ctx.fillText(arm.join('   ') || ' ', right ? x - 12 : x + 12, 85);
+  const injury = Object.keys(HIT_ZONES).find((part) => ch.injuries[part] > 0);
+  if (injury) {
+    arm.unshift(HIT_ZONES[injury].text);
+    ctx.fillStyle = '#ffce90';
+  }
+  ctx.fillText(arm.join('   ') || ' ', right ? x - 12 : x + 12, 85, w - 24);
 }
 function drawHUD() {
   const a = S.chars[0],
@@ -859,7 +864,9 @@ function drawHUD() {
       ? `Batalla ${S.wave} · Oro ${S.coins}`
       : S.mode === 'coop'
         ? `Oleada ${S.wave}`
-        : `J1 ${S.score[0]} – ${S.score[1]} J2`,
+        : S.training
+          ? 'Entrenamiento'
+          : `J1 ${S.score[0]} – ${S.score[1]} J2`,
     W / 2,
     78,
   );
@@ -908,7 +915,8 @@ function drawAimGuide() {
   ctx.moveTo(ptr.sx, ptr.sy);
   ctx.lineTo(ptr.x, ptr.y);
   ctx.stroke();
-  const sp = speedOf(pl.pending),
+  const type = selectedProjectile(pl);
+  const sp = speedOf(pl.pending, type),
     a = pl.aim,
     h = pl.pts[4];
   let x = h.x + Math.cos(a) * 14,
@@ -917,7 +925,7 @@ function drawAimGuide() {
     vy = Math.sin(a) * sp;
   for (let i = 0; i < 26; i++) {
     vx += S.wind;
-    vy += G;
+    vy += gravityOf(type);
     x += vx;
     y += vy;
     if (i % 2 === 0) {
@@ -1007,6 +1015,7 @@ function render() {
     ctx.fillText(t.txt, t.x, t.y);
   }
   ctx.globalAlpha = 1;
+  S.training?.draw();
   ctx.restore();
   if (S.state !== 'menu') drawHUD();
 }

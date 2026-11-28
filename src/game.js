@@ -2,7 +2,7 @@ import { W, GROUND } from './config.js';
 import { AI, CAMPAIGN, DIFFICULTIES, FIELD, FOES, PLAYER, ROUTE, SHOP_COSTS, STOCK, WIND } from './balance.js';
 import { rand, clamp } from './utils.js';
 import { audio, SFX } from './audio.js';
-import { S, up, ammo, progress, settings } from './state.js';
+import { S, up, ammo, progress, settings, usesBowControls } from './state.js';
 import { saveProgress, starsFor } from './progress.js';
 import { Char } from './ragdoll.js';
 import { burst } from './effects.js';
@@ -12,6 +12,8 @@ import { updAI } from './ai.js';
 import { updPlayerMouse, updPlayerKeys, clearInput } from './input.js';
 import { showOv, hideOv, on, show, renderAmmo, menu, shop } from './ui.js';
 import { CLOUDS } from './render.js';
+import { solidsFor } from './world-collision.js';
+import { stepFragment } from './verlet.js';
 
 const KEYS = {
   p1: { up: 'KeyW', down: 'KeyS', shield: 'KeyA', fire: 'ShiftLeft' },
@@ -24,7 +26,7 @@ const GREEN = { color: '#316b58', accent: '#c4e5b2' };
 function makeTowers(boss) {
   const coop = S.mode === 'coop';
   const ew = coop ? 242 : boss ? 204 : 170;
-  const pw = coop ? 264 : S.mode === 'campaign' ? 192 : 150;
+  const pw = coop ? 264 : usesBowControls() ? 192 : 150;
   const rise = { village: 30, forest: 8, fortress: -20, castle: -38 }[S.region] ?? 0;
   S.towers = [
     { x: 100, w: pw, y: Math.round(rand(540, 660) + rise) },
@@ -98,15 +100,39 @@ function player(tower, face, options) {
     ...options,
   });
 }
+function makeEnemy(tower, foe, pace, ctrl = 'ai') {
+  const enemy = new Char({
+    tower,
+    x: tower.x + tower.w / 2,
+    y: tower.y,
+    face: -1,
+    s: foe.s,
+    color: foe.color,
+    accent: foe.accent,
+    name: foe.name,
+    maxHp: foe.hp,
+    helmet: foe.helmet,
+    chest: foe.chest,
+    shieldHp: foe.shield,
+    ctrl,
+    dmgMult: foe.dmg,
+    boss: foe.boss,
+    kind: foe.kind,
+    look: foe.look,
+  });
+  enemy.ai.pace = pace;
+  enemy.ai.t *= pace;
+  return enemy;
+}
 function beginBattle(banner) {
   S.state = 'play';
   S.banner = banner;
   S.bannerT = 150;
   hideOv();
   renderAmmo();
-  show('ammo', S.mode === 'campaign');
-  show('shieldBtn', S.mode === 'campaign');
-  show('dodgeBtns', S.mode === 'campaign');
+  show('ammo', usesBowControls() && !S.chars[0].kind);
+  show('shieldBtn', usesBowControls());
+  show('dodgeBtns', usesBowControls());
   show('menuBtn', true);
 }
 function startBattle() {
@@ -119,27 +145,7 @@ function startBattle() {
   const mw = Math.min(WIND.cap, WIND.initial + S.wave * WIND.wave);
   S.windBase = rand(-mw, mw);
   const [pt, et] = S.towers;
-  const enemy = new Char({
-    tower: et,
-    x: et.x + et.w / 2,
-    y: et.y,
-    face: -1,
-    s: foe.s,
-    color: foe.color,
-    accent: foe.accent,
-    name: foe.name,
-    maxHp: foe.hp,
-    helmet: foe.helmet,
-    chest: foe.chest,
-    shieldHp: foe.shield,
-    ctrl: 'ai',
-    dmgMult: foe.dmg,
-    boss: foe.boss,
-    kind: foe.kind,
-    look: foe.look,
-  });
-  enemy.ai.pace = difficulty.pace;
-  enemy.ai.t *= difficulty.pace;
+  const enemy = makeEnemy(et, foe, difficulty.pace);
   if (coop) {
     S.chars = [
       player(pt, 1, { ...BLUE, x: pt.x + 54, name: 'Jugador 1', ctrl: 'p1' }),
@@ -195,6 +201,7 @@ function duelRound() {
 }
 function onDeath(ch) {
   burst(ch.pts[2].x, ch.pts[2].y, '#d8c79a', 16, 6);
+  if (S.mode === 'training') return;
   if (S.state === 'play') {
     S.slowT = 0.85;
     if (S.mode === 'coop' && S.chars.some((ally) => ally.face === ch.face && !ally.dead)) return;
@@ -278,7 +285,7 @@ function step() {
       else if (ch.ctrl === 'ai') {
         const targets = S.chars.filter((target) => target.face !== ch.face && !target.dead);
         updAI(ch, targets[ch.ai.shots % targets.length]);
-      } else updPlayerKeys(ch, KEYS[ch.ctrl]);
+      } else if (KEYS[ch.ctrl]) updPlayerKeys(ch, KEYS[ch.ctrl]);
     }
     if (--S.ravenT <= 0) {
       spawnRaven();
@@ -287,8 +294,9 @@ function step() {
     updField();
     updBags();
   }
-  for (const c of S.chars) c.step();
-  for (const ar of S.arrows) updArrow(ar);
+  const solids = solidsFor(S.towers, S.field);
+  for (const c of S.chars) c.step(solids);
+  for (const ar of S.arrows) updArrow(ar, solids);
   S.arrows = S.arrows.filter((x) => x.state !== 'gone');
   for (const r of S.ravens) {
     r.t++;
@@ -305,27 +313,7 @@ function step() {
   S.ravens = S.ravens.filter((r) => r.x > -80 && r.x < W + 80 && r.y < GROUND);
   for (const d of S.debris) {
     d.life--;
-    const py = d.y;
-    d.vy += 0.4;
-    d.x += d.vx;
-    d.y += d.vy;
-    d.a += d.va;
-    let gy = GROUND;
-    for (const t of S.towers)
-      if (d.x > t.x && d.x < t.x + t.w && d.y > t.y) {
-        if (py <= t.y + 1) gy = t.y;
-        else {
-          d.x = d.vx > 0 ? t.x - 1 : t.x + t.w + 1;
-          d.vx *= -0.4;
-        }
-      }
-    if (d.y > gy) {
-      d.y = gy;
-      d.vy *= -0.35;
-      d.vx *= 0.7;
-      d.va *= 0.6;
-      if (Math.abs(d.vy) < 1) d.vy = 0;
-    }
+    stepFragment(d, solids);
   }
   S.debris = S.debris.filter((d) => d.life > 0);
   for (const p of S.parts) {
@@ -350,4 +338,17 @@ function step() {
   if (S.state === 'ending' && ++S.endT > 110) endRound();
 }
 
-export { makeTowers, resetWorld, startCampaign, startDuel, startCoop, startBattle, checkpoint, onDeath, step };
+export {
+  makeTowers,
+  resetWorld,
+  startCampaign,
+  startDuel,
+  startCoop,
+  startBattle,
+  checkpoint,
+  onDeath,
+  step,
+  player,
+  makeEnemy,
+  beginBattle,
+};

@@ -64,6 +64,12 @@ function updAI(ch, foe) {
     ch.shield = false;
     return;
   }
+  if (ch.stunned) {
+    ch.draw = 0;
+    ch.shield = false;
+    A.shieldT = 0;
+    return;
+  }
   if (ch.boss && !A.enraged && ch.hp < ch.maxHp * AI.bossThreshold) {
     A.enraged = true;
     S.banner = 'El Caballero Negro desata sus andanadas';
@@ -118,7 +124,7 @@ function updAI(ch, foe) {
                 : rand(...AI.draw);
     }
   } else {
-    A.dt++;
+    A.dt += ch.chargeRate;
     ch.aimL += (A.target - ch.aimL) * 0.09;
     ch.draw = Math.min(1, A.dt / A.drawTime);
     if (A.dt >= A.drawTime) {
